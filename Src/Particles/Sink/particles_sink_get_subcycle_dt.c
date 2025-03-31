@@ -1,0 +1,101 @@
+/* /////////////////////////////////////////////// */
+/*!
+  \brief Compute the subcycle timestep for the sink particles
+  
+  \author  A. Mandal
+  \date    July 25, 2023
+*/
+
+/* /////////////////////////////////////////////// */
+
+
+#include "pluto.h"
+
+double SinkGetSubcycleDt(Data *d, Grid *grid)
+{
+  int          i, j, k, np, dir;
+  double       local_min_rad, local_max_acc, local_max_vel, global_min_rad, global_max_acc, global_max_vel;
+  double       Lx, Ly, Lz, dt;
+  double       local_dt, global_dt;
+  double       *xp_loc, *xp_glob, dx, dy, dz, rad;
+  Particle     *allP, *p_loc, *p_glob;
+  particleNode *curr;
+  long int     np_glob;
+  double       min_cell_length = 1.e30;
+  
+  Boundary(d, 0, grid);
+  
+  dt = g_dt;
+  local_dt = g_dt;
+
+  Lx = g_domLength[IDIR];
+  Ly = g_domLength[JDIR];
+  Lz = g_domLength[KDIR];
+  
+  local_max_vel = 0.0;
+  local_max_acc = 0.0;
+  local_min_rad = sqrt(Lx*Lx + Ly*Ly + Lz*Lz);
+  
+  allP    = GatherAllParticles(d, grid);
+  np_glob = p_nparticles;
+  
+  DIM_LOOP(dir) min_cell_length = MIN(min_cell_length,grid->dl_min[dir]);
+  
+  #ifdef PARALLEL
+    MPI_Allreduce(&p_nparticles,&np_glob,1,MPI_LONG,MPI_SUM,MPI_COMM_WORLD);
+  #endif
+  
+  curr = d->PHead;
+  PARTICLES_LOOP(curr,d->PHead){
+    p_loc = &(curr->p);
+    xp_loc = p_loc->coord;
+    
+    DIM_LOOP(dir){ 
+      local_max_acc = MAX(fabs(p_loc->acc[dir]),local_max_acc);
+      local_max_vel = MAX(fabs(p_loc->speed[dir]),local_max_vel);
+    }
+    
+    for (np=0; np<np_glob; np++){
+      p_glob = &(allP[np]);
+      xp_glob = p_glob->coord;
+      
+      if (p_loc->id != p_glob->id){
+        dx = xp_loc[IDIR] - xp_glob[IDIR];
+        dy = xp_loc[JDIR] - xp_glob[JDIR];
+        dz = xp_loc[KDIR] - xp_glob[KDIR];
+      
+        #if SINK_BOUNDARY == PERIODIC
+          CorrectForPeriodicBC(&dx, &dy, &dz);
+        #endif
+      
+        rad           = sqrt(dx*dx + dy*dy + dz*dz);
+        local_min_rad = MIN(rad,local_min_rad);
+      }
+    }
+  }
+
+  
+  // Time step based on maxium acceleration
+  if (local_min_rad > 1e-15 && local_max_acc > 0.){
+    local_dt = MIN(local_dt, SINK_SUBCYCLE_FACTOR*sqrt(local_min_rad/local_max_acc));
+  }
+  
+  
+  // Time step based on maximum particle velocity
+  if (local_min_rad > 1e-15 && local_max_vel > 0.){
+    local_dt = MIN(local_dt, SINK_SUBCYCLE_FACTOR*0.5*min_cell_length/local_max_vel);
+  }
+  
+  #ifdef PARALLEL
+    MPI_Allreduce(&local_dt,&global_dt,1,MPI_DOUBLE,MPI_MIN,MPI_COMM_WORLD);
+  #else
+    global_dt = local_dt;
+  #endif
+  
+  dt = global_dt;
+  
+  FreeArray1D((void *) allP);
+  
+  return dt;
+  
+}
