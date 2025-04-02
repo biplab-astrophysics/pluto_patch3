@@ -34,7 +34,7 @@ double Gamma(double rho)
   if (rho*UNIT_DENSITY <= g_maxPolytropeDensity[0]){
     return g_polytropeGamma[0];
   }else if (rho*UNIT_DENSITY > g_maxPolytropeDensity[g_npolytrope-1]){
-    return g_polytropeCoeff[g_npolytrope-1];
+    return g_polytropeGamma[g_npolytrope-1];
   }else{
     for (n=1; n<g_npolytrope; n++){
       if ((rho*UNIT_DENSITY > g_maxPolytropeDensity[n-1]) && 
