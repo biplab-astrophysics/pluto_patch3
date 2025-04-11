@@ -156,8 +156,24 @@ int main (int argc, char *argv[])
 
   g_stepNumber = 0;
 
+/* --------------------------------------------------------
+   0e. Check if restart is necessary.
+       If not, write initial condition to disk.
+   ------------------------------------------------------- */
+
+  if (cmd_line.restart == YES) {
+    RestartFromFile (&data, &runtime, cmd_line.nrestart, DBL_OUTPUT, grd);
+    #if PARTICLES
+    if (cmd_line.prestart == YES){
+      Particles_Restart(&runtime, &data, cmd_line.nrestart, grd);
+    }
+    #endif
+  }else if (cmd_line.h5restart == YES){
+    RestartFromFile (&data, &runtime, cmd_line.nrestart, DBL_H5_OUTPUT, grd);
+  }
+
 /* --------------------------------------------
-   0e.  Initialize some the function required for
+   0f.  Initialize some the function required for
      gravity solver and multigrid solver.
      This is done before initial output, such that
      the initial phi can be written
@@ -225,20 +241,12 @@ int main (int argc, char *argv[])
   #endif
 
 /* --------------------------------------------------------
-   0f. Check if restart is necessary.
-       If not, write initial condition to disk.
-   ------------------------------------------------------- */
-
-  if (cmd_line.restart == YES) {
-    RestartFromFile (&data, &runtime, cmd_line.nrestart, DBL_OUTPUT, grd);
-    #if PARTICLES
-    if (cmd_line.prestart == YES){
-      Particles_Restart(&runtime, &data, cmd_line.nrestart, grd);
-    }
-    #endif
-  }else if (cmd_line.h5restart == YES){
-    RestartFromFile (&data, &runtime, cmd_line.nrestart, DBL_H5_OUTPUT, grd);
-  }else if (cmd_line.write){
+   0g. If not restart, write initial condition to disk.
+   ------------------------------------------------------- */  
+  
+  if ((cmd_line.write == YES)   &&
+      (cmd_line.restart == YES) &&
+      (cmd_line.h5restart == YES)){
     CheckForOutput   (&data, &runtime, tbeg, grd);
     CheckForAnalysis (&data, &runtime, grd);
   }

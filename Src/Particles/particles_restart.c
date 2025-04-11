@@ -59,8 +59,8 @@ void Particles_Restart(Runtime *ini, Data *d, int nrestart, Grid *grid)
       QUIT_PLUTO(1);
     }else{
       while(fgets(line,256,fp) != NULL){
+        if (line[0] != '#') break;
         sscanf(line, "%s %s %s",A0, A1, A2);
-        if (strcmp(A0, "#")            != 0) break;
         if (strcmp(A1, "nparticles")   == 0) np_tot      = atoi(A2);
         if (strcmp(A1, "nfields")      == 0) nfields     = atoi(A2);
         if (strcmp(A1, "idCounter")    == 0) p_idCounter = atoi(A2);
@@ -249,4 +249,4 @@ void Particles_Restart(Runtime *ini, Data *d, int nrestart, Grid *grid)
 
   FreeArray2D((void **) buf);
 }
-#endif /* (PARTICLES == PARTICLES_CR) || (PARTICLES == PARTICLES_DUST) || (PARTICLES == PARTICLES_DUST) */
+#endif /* (PARTICLES == PARTICLES_CR) || (PARTICLES == PARTICLES_DUST)|| (PARTICLES == PARTICLES_SINK) */
