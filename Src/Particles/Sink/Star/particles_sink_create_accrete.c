@@ -34,7 +34,10 @@
   #define SINK_MERGING                 NO
 #endif
 
+/* ********************************************************************* */
 void SinkCreate(Data *d, Grid *grd)
+/*!
+ *********************************************************************** */
 {
   int          i, j, k, m, i1, j1, k1, ii1, jj1, kk1, dir, np, status;
   int          ncells_in_vol, check_radius;
@@ -51,6 +54,10 @@ void SinkCreate(Data *d, Grid *grd)
   long int     np_glob;
   
   static double *v;
+
+  #if GEOMETRY != CARESIAN
+    #error SinkCreate() only works in Cartesian geometry currently.
+  #endif
   
   if (v ==  NULL) v = ARRAY_1D(NVAR, double);
 
@@ -351,8 +358,10 @@ void SinkCreate(Data *d, Grid *grd)
       printf("SinkCreateAccreate(): Particles_Inject(): error\n");
       QUIT_PLUTO(1);
     }else{
-      printf("Sink particles has been created at step: %ld, intStage: %d, t = %.5e, x = %10.4lf, y = %10.4lf, z = %10.4lf, id = %*d, rank = %*d.\n",g_stepNumber,g_intStage,g_time,newP.coord[IDIR],newP.coord[JDIR],newP.coord[KDIR],8,newP.id,4,prank);
-      print("Sink particles has been created at step: %ld, intStage: %d, t = %.5e, x = %10.4lf, y = %10.4lf, z = %10.4lf, id = %*d, rank = %*d.\n",g_stepNumber,g_intStage,g_time,newP.coord[IDIR],newP.coord[JDIR],newP.coord[KDIR],8,newP.id,4,prank);
+      printf("Sink particles has been created at step: %ld, intStage: %d, t = %.5e, x = %10.4lf, y = %10.4lf, z = %10.4lf, \
+              id = %*d, rank = %*d.\n",g_stepNumber,g_intStage,g_time,newP.coord[IDIR],newP.coord[JDIR],newP.coord[KDIR],8,newP.id,4,prank);
+      print("Sink particles has been created at step: %ld, intStage: %d, t = %.5e, x = %10.4lf, y = %10.4lf, z = %10.4lf, \
+             id = %*d, rank = %*d.\n",g_stepNumber,g_intStage,g_time,newP.coord[IDIR],newP.coord[JDIR],newP.coord[KDIR],8,newP.id,4,prank);
     }
   }
   /* sync all the processor */
@@ -380,8 +389,10 @@ void SinkCreate(Data *d, Grid *grd)
 
 }
 
-
+/* ********************************************************************* */
 void SinkAccrete(Data *d, Grid *grd)
+/*!
+ *********************************************************************** */
 {
   int          i, j, k, dir, np;
   Particle     *allP, *p, *p_loc;
@@ -395,6 +406,10 @@ void SinkAccrete(Data *d, Grid *grd)
   
   static double *v;
   if (v==NULL) v = ARRAY_1D(NVAR, double);
+
+  #if GEOMETRY != CARESIAN
+    #error SinkAccete() only works in Cartesian geometry currently.
+  #endif
   
   DIM_LOOP(dir) min_cell_length = MIN(min_cell_length,grd->dl_min[dir]);
   r_acc = SINK_ACCRETION_RADIUS*min_cell_length;

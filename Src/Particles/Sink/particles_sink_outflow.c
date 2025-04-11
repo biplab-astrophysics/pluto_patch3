@@ -8,7 +8,10 @@
   #define SINK_OUTFLOW_ANGLE   30
 #endif
 
+/* ********************************************************************* */
 double CalculateOutflowDensity(double M_out, double r_out, double theta_out)
+/*!
+ *********************************************************************** */
 {
   double int_r, int_theta, norm;
   
@@ -20,7 +23,10 @@ double CalculateOutflowDensity(double M_out, double r_out, double theta_out)
   return norm;
 }
 
+/* ********************************************************************* */
 double CalculateMassShape(double rad, double r_out, double theta, double theta_out)
+/*!
+ *********************************************************************** */
 {
   return sin(CONST_PI*rad/r_out)*cos(0.5*CONST_PI*(theta/theta_out));
 }
@@ -34,16 +40,23 @@ double AngularSmoothing(double theta, double theta_out)
   }
 }
 
+/* ********************************************************************* */
 double CalculateVelocityShape(double rad, double r_out, double theta, double theta_out)
+/*!
+ *********************************************************************** */
 {
   double velShape;
   
-  velShape = 0.25*AngularSmoothing(theta,theta_out) + 0.75*AngularSmoothing(theta,theta_out/6.);
+  velShape = 0.25*AngularSmoothing(theta,theta_out) 
+           + 0.75*AngularSmoothing(theta,theta_out/6.);
   
   return velShape;
 }
 
+/* ********************************************************************* */
 void SinkOutflow(Data *d, Grid *grid)
+/*!
+ *********************************************************************** */
 {
   int   i, j, k, nv, dir, np;
   long int np_glob;

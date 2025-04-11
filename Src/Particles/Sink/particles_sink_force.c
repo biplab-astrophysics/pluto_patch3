@@ -12,7 +12,10 @@
 
 #include "pluto.h"
 
+/* ********************************************************************* */
 void Particles_Set_GlobalIndex(Particle *p, Grid *grid)
+/*!
+ *********************************************************************** */
 {
   int i, j, k;
   
@@ -25,7 +28,10 @@ void Particles_Set_GlobalIndex(Particle *p, Grid *grid)
   p->gcell[KDIR] = grid->beg[KDIR] + (k-KBEG);
 }
 
+/* ********************************************************************* */
 Particle *GatherAllParticles(Data *d, Grid *grd)
+/*!
+ *********************************************************************** */
 {
   int          i, np_glob, nsendP;
   int          *recvcnt, *displs;
@@ -83,7 +89,10 @@ Particle *GatherAllParticles(Data *d, Grid *grd)
   return totalP;
 }
 
+/* ********************************************************************* */
 void CalculateNBodyAcceleration(Data *d, Grid *grd)
+/*!
+ *********************************************************************** */
 {
   int          i, id, id1, dir;  
   double       *xp, *xp1, rp, mp1, g, gx, gy, gz;
@@ -121,12 +130,16 @@ void CalculateNBodyAcceleration(Data *d, Grid *grd)
         dy = xp1[JDIR] - xp[JDIR];
         dz = xp1[KDIR] - xp[KDIR];
 
+        #if GEOMETRY == CARTESIAN /* For cartesian geometry */
         #if SINK_BOUNDARY == PERIODIC
           CorrectForPeriodicBC(&dx, &dy, &dz);
         #endif
 
         rp = DIM_EXPAND(dx*dx, +dy*dy, +dz*dz);
         rp = sqrt(rp);
+        #else /* Other than cartesian geometry, use DIST() function */
+        rp = DIST(xp[IDIR], xp[JDIR], xp[KDIR], xp1[IDIR], xp1[JDIR], xp1[KDIR]);
+        #endif
 
         r_norm = rp/r_soft;
 
@@ -170,7 +183,10 @@ void CalculateNBodyAcceleration(Data *d, Grid *grd)
   FreeArray1D((void *) allP);
 }
 
+/* ********************************************************************* */
 void CalculateCentralAcceleration(Data *d, Grid *grd)
+/*!
+ *********************************************************************** */
 {
 
   int          i, j, k, dir, nv;
@@ -226,7 +242,10 @@ void CalculateCentralAcceleration(Data *d, Grid *grd)
   }
 }
 
+/* ********************************************************************* */
 void CalculateGasToSinkAcceleration(Data *d, Grid *grd, double ***w)
+/*!
+ *********************************************************************** */
 {
   int          i, j, k, dir;
   particleNode *curr;
@@ -238,19 +257,22 @@ void CalculateGasToSinkAcceleration(Data *d, Grid *grd, double ***w)
     
     Particles_GetWeights(p, p->cell, w, grd);
     DIM_LOOP(dir) p->acc[dir] += Particles_Interpolate(d->acc_g[dir], w, p->cell)*REDUCED_G;
-    //DIM_LOOP(dir) p->acc[dir] += d->acc_g[dir][p->cell[KDIR]][p->cell[JDIR]][p->cell[IDIR]]*REDUCED_G;
   }
   
 }
 
 
+/* ********************************************************************* */
 void CalculateSinkToGasAcceleration(Data *d, Grid *grd)
+/*!
+ *********************************************************************** */
 {
   int          i, j, k, dir, np;
   particleNode *curNode;
   Particle     *allP, *p;
   double       r, r_norm, r_soft, min_cell_length;
   double       dx, dy, dz, a, ax, ay, az, exc, eyc, ezc;
+  double       xp, yp, zp, xc, yc, zc;
   int          par_dim[3];
   long int     np_glob;
   
@@ -277,12 +299,21 @@ void CalculateSinkToGasAcceleration(Data *d, Grid *grd)
       dy = p->coord[JDIR] - grd->x[JDIR][j];
       dz = p->coord[KDIR] - grd->x[KDIR][k];
 
+      #if GEOMETRY == CARTESIAN
       #if SINK_BOUNDARY == PERIODIC
         CorrectForPeriodicBC(&dx, &dy, &dz);
       #endif
 
       r = DIM_EXPAND(dx*dx, +dy*dy, +dz*dz);
       r = sqrt(r);
+      #else
+      xp = p->coord[IDIR]; xc = grd->x[IDIR][i];
+      yp = p->coord[JDIR]; yc = grd->x[JDIR][j];
+      zp = p->coord[KDIR]; zc = grd->x[KDIR][k];
+      
+      r = DIST(xp, yp, zp, xc, yc, zc);
+      #endif
+      
       r_norm = r/r_soft;
 
       if ((r_norm > 1.e-5) && (r_norm < 0.5)){

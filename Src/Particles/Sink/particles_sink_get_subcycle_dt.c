@@ -11,10 +11,14 @@
 
 #include "pluto.h"
 
+/* ********************************************************************* */
 double SinkGetSubcycleDt(Data *d, Grid *grid)
+/*!
+ *********************************************************************** */
 {
   int          i, j, k, np, dir;
-  double       local_min_rad, local_max_acc, local_max_vel, global_min_rad, global_max_acc, global_max_vel;
+  double       local_min_rad, local_max_acc, local_max_vel;
+  double       global_min_rad, global_max_acc, global_max_vel;
   double       Lx, Ly, Lz, dt;
   double       local_dt, global_dt;
   double       *xp_loc, *xp_glob, dx, dy, dz, rad;
@@ -64,11 +68,16 @@ double SinkGetSubcycleDt(Data *d, Grid *grid)
         dy = xp_loc[JDIR] - xp_glob[JDIR];
         dz = xp_loc[KDIR] - xp_glob[KDIR];
       
+        #if GEOMETRY == CARTESIAN
         #if SINK_BOUNDARY == PERIODIC
           CorrectForPeriodicBC(&dx, &dy, &dz);
         #endif
       
-        rad           = sqrt(dx*dx + dy*dy + dz*dz);
+        rad = sqrt(DIM_EXPAND(dx*dx, + dy*dy, + dz*dz));
+        #else
+        rad = DIST(xp_loc[IDIR], xp_loc[JDIR], xp_loc[KDIR],
+                   xp_glob[IDIR], xp_glob[JDIR], xp_glob[KDIR]); 
+        #endif
         local_min_rad = MIN(rad,local_min_rad);
       }
     }
