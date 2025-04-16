@@ -347,6 +347,9 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
       #endif
       
       #if SINK_ACCRETION
+        #if GEOMETRY != CARTESIAN
+          #error SinkAccrete() only works in Cartesian geometry currently.
+        #endif      
         if (uniform){
           SinkAccrete(d, grid);
         }else{
