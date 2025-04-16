@@ -54,17 +54,13 @@ void SinkCreate(Data *d, Grid *grd)
   long int     np_glob;
   
   static double *v;
-
-  #if GEOMETRY != CARESIAN
-    #error SinkCreate() only works in Cartesian geometry currently.
-  #endif
   
   if (v ==  NULL) v = ARRAY_1D(NVAR, double);
 
   dens_threshold_manual = SINK_DENSITY_THRESHOLD/UNIT_DENSITY;
 
   /* determine whether grid is uniform or not */
-  for (dir=0; dir<3; dir++){
+  for (dir=0; dir<DIMENSIONS; dir++){
     if (grd->uniform[dir] == 1){ 
       uniform *= 1;
     }else{
@@ -115,6 +111,16 @@ void SinkCreate(Data *d, Grid *grd)
       cs2 = gamma*(d->Vc[PRS][k][j][i]/dens);
     #else
       #error Sink particle module is not compartible with the selected EOS.
+    #endif
+    
+    /* If not uniform cartesian geometry, the cell size varies with position.
+       So, we have to calculate the r_acc for each cell as well as the density threshold */
+    #if !UNIFORM_CARTESIAN_GRID
+      min_cell_length = MIN(grd->dx[IDIR][i],
+                        MIN(grd->dx[JDIR][j],
+                            grd->dx[KDIR][k]));
+     r_acc = SINK_ACCRETION_RADIUS*min_cell_length;
+     dens_thresh_factor = CONST_PI/(4.0*REDUCED_G*POW2(r_acc));
     #endif
     
     dens_thresh = dens_thresh_factor*cs2;
@@ -407,9 +413,6 @@ void SinkAccrete(Data *d, Grid *grd)
   static double *v;
   if (v==NULL) v = ARRAY_1D(NVAR, double);
 
-  #if GEOMETRY != CARESIAN
-    #error SinkAccete() only works in Cartesian geometry currently.
-  #endif
   
   DIM_LOOP(dir) min_cell_length = MIN(min_cell_length,grd->dl_min[dir]);
   r_acc = SINK_ACCRETION_RADIUS*min_cell_length;
@@ -488,6 +491,16 @@ void SinkAccrete(Data *d, Grid *grd)
         cs2 = gamma*(d->Vc[PRS][k][j][i]/dens);
       #else
         #error Sink particle module is not compartible with the selected EOS.
+      #endif
+
+      /* If not uniform cartesian geometry, the cell size varies with position.
+         So, we have to calculate the r_acc for each cell as well as the density threshold */
+      #if !UNIFORM_CARTESIAN_GRID
+        min_cell_length = MIN(grd->dx[IDIR][i],
+                          MIN(grd->dx[JDIR][j],
+                              grd->dx[KDIR][k]));
+        r_acc = SINK_ACCRETION_RADIUS*min_cell_length;
+        dens_thresh_factor = CONST_PI/(4.0*REDUCED_G*POW2(r_acc));
       #endif
     
       dens_thresh = dens_thresh_factor*cs2;
