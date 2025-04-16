@@ -381,7 +381,7 @@ http://stackoverflow.com/questions/11303135/broadcast-message-for-all-processes-
   #define AVERAGE_XYZ(q,k,j,i)  AVERAGE_XY(q,0,j,i)
 #endif
 
-/* Define geometry and dimension dependent distace */
+/* Define geometry and dimension dependent distance bewteen two points*/
 
 #if DIMENSIONS == 1
   #define  DIST(x11,x12,x13,x21,x22,x23)  (fabs(x11-x21))
@@ -414,5 +414,91 @@ http://stackoverflow.com/questions/11303135/broadcast-message-for-all-processes-
   #elif GEOMETRY == SPHERICAL
     #define  DIST(x11,x12,x13,x21,x22,x23)  (sqrt(POW2(x11) + POW2(x21) - 2.0*x11*x21*(sin(x13)*sin(x23)*cos(x22-cos12) + cos(x13)*cos(x23))))
     
+  #endif
+#endif
+
+
+/* Convert coodinates in other system to Cartesian */
+
+#if DIMENSIONS == 1
+  #define  TO_CART_COORD(A1, A2, A3, x1, x2, x3) \
+    {x1 =  (A1);}
+#elif DIMENSIONS == 2
+  #if GEOMETRY == CARTESIAN
+    #define  TO_CART_COORD(A1, A2, A3, x1, x2, x3) \
+      {x1 = (A1); \
+       x2 = (A2);}
+  #elif GEOMETRY == POLAR
+    #define  TO_CART_COORD(A1, A2, A3, x1, x2, x3) \
+      {x1 = (A1) * cos(A2); \
+       x2 = (A1) * sin(A2);}
+  #elif GEOMETRY == CYLINDRICAL
+    #define  TO_CART_COORD(A1, A2, A3, x1, x2, x3) \
+      {x1 = (A1); \
+       x2 = (A2);}
+  #elif GEOMETRY == SPHERICAL
+    #define  TO_CART_COORD(A1, A2, A3, x1, x2, x3) \
+      {x1 = (A1)*cos(A2); \
+       x2 = (A1)*sin(A2);}
+  #endif                        
+#elif DIMENSIONS == 3
+  #if GEOMETRY == CARTESIAN
+    #define  TO_CART_COORD(A1, A2, A3, x1, x2, x3) \
+      {x1 = (A1); \
+       x2 = (A2); \
+       x3 = (A3);}
+  #elif GEOMETRY == POLAR
+    #define  TO_CART_COORD(A1, A2, A3, x1, x2, x3) \
+      {x1 = (A1)*cos(A2); \
+       x2 = (A1)*sin(A2); \
+       x3 = (A3);}            
+  #elif GEOMETRY == SPHERICAL
+    #define  TO_CART_COORD(A1, A2, A3, x1, x2, x3) \
+      {x1 = (A1)*sin(A2)*cos(A3); \
+       x2 = (A1)*sin(A2)*sin(A3); \
+       x3 = (A1)*cos(A2);}
+  #endif
+#endif
+
+
+/* Convert coodinates in Cartesian system to the chosen geometry */
+
+#if DIMENSIONS == 1
+  #define  FROM_CART_COORD(x1, x2, x3, A1, A2, A3) \
+    {A1 =  (x1);}
+#elif DIMENSIONS == 2            
+  #if GEOMETRY == CARTESIAN
+    #define  FROM_CART_COORD(x1, x2, x3, A1, A2, A3) \
+      {A1 = (x1); \
+       A2 = (x2);}
+  #elif GEOMETRY == POLAR
+    #define  FROM_CART_COORD(x1, x2, x3, A1, A2, A3) \
+      {A1 = sqrt(POW2(x1) + POW2(x2)); \
+       A2 = ((A2 = atan2((x2), (x1))) < 0.0 ? A2 + 2.0 * CONST_PI : A2);}
+  #elif GEOMETRY == CYLINDRICAL
+    #define  FROM_CART_COORD(x1, x2, x3, A1, A2, A3) \
+      {A1 = (x1); \
+       A2 = (x2);}
+  #elif GEOMETRY == SPHERICAL
+    #define  FROM_CART_COORD(x1, x2, x3, A1, A2, A3) \
+      {A1 = sqrt(POW2(x1) + POW2(x2)); \
+       A2 = ((A2 = atan2((x2), (x1))) < 0.0 ? A2 + 2.0 * CONST_PI : A2);}
+  #endif
+#elif DIMENSIONS == 3
+  #if GEOMETRY == CARTESIAN
+    #define  FROM_CART_COORD(x1, x2, x3, A1, A2, A3) \
+      {A1 = (x1); \
+       A2 = (x2); \
+       A3 = (x3);}
+  #elif GEOMETRY == POLAR
+    #define  FROM_CART_COORD(x1, x2, x3, A1, A2, A3) \
+      {A1 = sqrt(POW2(x1) + POW2(x2)); \
+       A2 = ((A2 = atan2((x2), (x1))) < 0.0 ? A2 + 2.0 * CONST_PI : A2); \
+       A3 = (x3);}
+  #elif GEOMETRY == SPHERICAL
+    #define  FROM_CART_COORD(x1, x2, x3, A1, A2, A3) \
+      {A1 = sqrt(POW2(x1) + POW2(x2) + POW3(x3)); \
+       A2 = acos((x3)/(A1)); \
+       A3 = ((A3 = atan2((x2), (x1))) < 0.0 ? A3 + 2.0 * CONST_PI : A3);}
   #endif
 #endif

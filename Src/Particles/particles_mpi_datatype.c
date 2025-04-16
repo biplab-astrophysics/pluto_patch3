@@ -89,11 +89,13 @@ void Particles_StructDatatype()
   MPI_Type_commit(&MPI_PARTICLE);
   
 #elif PARTICLES == PARTICLES_SINK
-  #define N_ELEMENTS 16
+  #define N_ELEMENTS 18
   MPI_Datatype types[N_ELEMENTS] = {MPI_DOUBLE,    /* coord[3]     */
                                     MPI_DOUBLE,    /* speed[3]     */
                                     MPI_DOUBLE,    /* coord_old[3] */
                                     MPI_DOUBLE,    /* speed_old[3] */
+                                    MPI_DOUBLE,    /* coord_cart[3] */
+                                    MPI_DOUBLE,    /* speed_cart[3] */                                    
                                     MPI_DOUBLE,    /* acc[3]       */
                                     MPI_DOUBLE,    /* acc_old[3]   */
                                     MPI_DOUBLE,    /* angmom[3]    */
@@ -107,7 +109,7 @@ void Particles_StructDatatype()
                                     MPI_INT,       /* gcell[3]     */
                                     MPI_UINT32_T}; /* id           */
 
-  int blocklengths[N_ELEMENTS] = {3,3,3,3,3,3,3,3,1,1,1,1,1,3,3,1};
+  int blocklengths[N_ELEMENTS] = {3,3,3,3,3,3,3,3,3,3,1,1,1,1,1,3,3,1};
   MPI_Aint offsets[N_ELEMENTS];
 
   i = 0;
@@ -115,6 +117,8 @@ void Particles_StructDatatype()
   offsets[i++] = offsetof(Particle, speed);
   offsets[i++] = offsetof(Particle, coord_old);
   offsets[i++] = offsetof(Particle, speed_old);
+  offsets[i++] = offsetof(Particle, coord_cart);
+  offsets[i++] = offsetof(Particle, speed_cart);  
   offsets[i++] = offsetof(Particle, acc);
   offsets[i++] = offsetof(Particle, acc_old);
   offsets[i++] = offsetof(Particle, angmom);

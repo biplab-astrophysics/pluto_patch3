@@ -677,7 +677,7 @@ void SinkMergeAfterCreation(Data *d, Grid *grid, int r_merge)
       keep_mdot[n] = 0.;
       keep_tage[n] = 0.;
       
-      for (dir=0; dir<3; dir++){
+      for (dir=0; dir<DIMENSIONS; dir++){
         keep_coord[dir][n] = 0.;
         keep_speed[dir][n] = 0.;
         keep_angmom[dir][n] = 0.;
@@ -968,7 +968,7 @@ void SinkMerge(Data *d, Grid *grid, int r_merge)
       keep_mdot[n] = 0.;
       keep_tage[n] = 0.;
       
-      for (dir=0; dir<3; dir++){
+      for (dir=0; dir<DIMENSIONS; dir++){
         keep_coord[dir][n] = 0.;
         keep_speed[dir][n] = 0.;
         keep_angmom[dir][n] = 0.;

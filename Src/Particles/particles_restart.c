@@ -33,7 +33,7 @@ void Particles_Restart(Runtime *ini, Data *d, int nrestart, Grid *grid)
   long int np_tot; /* Total number of particles to be read */
   long int nchunk; /* Number of particles in a chunk of data */
   long int off;
-  char filename[128], line[256];
+  char filename [512], line[256];
   Particle p;
   double u2, gamma;
   static double **buf;
@@ -48,7 +48,7 @@ void Particles_Restart(Runtime *ini, Data *d, int nrestart, Grid *grid)
    0. Build file name and read header file 
    ----------------------------------------------------- */
      
-  sprintf(filename, "particles.%04d.dbl",nrestart);
+  sprintf(filename, "%s/particles.%04d.dbl",ini->output_dir,nrestart);
 
   p_nrestart = nrestart;
   if (prank == 0){

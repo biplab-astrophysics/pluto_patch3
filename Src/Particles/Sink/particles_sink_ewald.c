@@ -89,7 +89,7 @@ void CalculateEwaldField()
     for (j=0; j<ny; j++){
       for (i=0; i<nx; i++){
 
-        for (idim=0; idim<3; idim++){
+        for (idim=0; idim<DIMENSIONS; idim++){
           EwaldField[idim][k][j][i] = 0.;
           locEwaldF[idim][k][j][i] = 0.;
         }
@@ -100,7 +100,7 @@ void CalculateEwaldField()
     for (j=0; j<ny; j++){
       for (i=0; i<nx; i++){
 
-        for (idim=0; idim<3; idim++){
+        for (idim=0; idim<DIMENSIONS; idim++){
           EwaldField[idim][k][j][i] = 0.;
           locEwaldF[idim][k][j][i] = 0.;
         }

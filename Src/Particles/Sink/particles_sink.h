@@ -36,6 +36,8 @@ typedef struct Particle_{
   double speed[3];
   double coord_old[3];
   double speed_old[3];
+  double coord_cart[3];
+  double speed_cart[3];
   double acc[3];
   double acc_old[3];
   double angmom[3];
@@ -53,6 +55,19 @@ typedef struct Particle_{
 
 void     Particles_Set_GlobalIndex(Particle *, Grid *);
 Particle *GatherAllParticles(Data *, Grid *);
+void     ConvertForceFromCartesian(double, double, double, 
+                                   double, double, double, 
+                                   double *, double *, double *);
+void     ConvertForceToCartesian(double, double, double, 
+                                 double, double, double, 
+                                 double *, double *, double *);
+void     ConvertVelocityToCartesian(double, double, double,
+                                    double, double, double,
+                                    double *, double *, double *);
+void     ConvertVelocityFromCartesian(double, double, double,
+                                      double, double, double,
+                                      double *, double *, double *);
+                                
 void     CalculateEwaldField();
 void     EwaldCorrection(double, double, double, double *, double *, double *);
 void     CorrectForPeriodicBC(double *, double *, double *);
