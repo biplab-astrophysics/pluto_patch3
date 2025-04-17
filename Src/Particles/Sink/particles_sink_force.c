@@ -138,7 +138,10 @@ void CalculateCentralAcceleration(Data *d, Grid *grd)
   double       g[3], gc[3], *xp, *vg;
   Particle     *p;
   particleNode *curr;
-  double       potm1, potp1, xm1, xp1, dx;
+  double       potm1, potp1, xm1, xp1, dx, dxp;
+  double       ddx[3];
+  
+  DIM_LOOP(dir) ddx[dir] = 1.e-7*g_domLength[dir];
 
   PARTICLES_LOOP(curr,d->PHead){
     p = &(curr->p);  
@@ -169,24 +172,26 @@ void CalculateCentralAcceleration(Data *d, Grid *grd)
     #endif
 
     #if (BODY_FORCE == POTENTIAL)
-      for (dir=0; dir<DIMENSIONS; dir++){
-        xm1 = xp[dir] - grd->dx[dir][p->cell[dir]];
-        xp1 = xp[dir] + grd->dx[dir][p->cell[dir]];
+      for (dir=0; dir<DIMENSIONS; dir++){        
+        xm1 = xp[dir] - ddx[dir];
+        xp1 = xp[dir] + ddx[dir];
+      
+        dxp = 2.*ddx[dir];
       
         if (dir == IDIR){
           potm1 = BodyForcePotential(xm1,xp[JDIR],xp[KDIR]);
           potp1 = BodyForcePotential(xp1,xp[JDIR],xp[KDIR]);
     
-          dx = 2.*grd->dx[dir][p->cell[dir]];
+          dx = dxp;
           
         }else if (dir == JDIR){
           potm1 = BodyForcePotential(xp[IDIR],xm1,xp[KDIR]);
           potp1 = BodyForcePotential(xp[IDIR],xp1,xp[KDIR]);
           
           #if (GEOMETRY == CARTESIAN || GEOMETRY == CYLINDRICAL)
-            dx = 2.*grd->dx[dir][p->cell[dir]]; 
+            dx = dxp;
           #elif (GEOMETRY == POLAR || GEOMETRY == SPHERICAL)
-            dx = 2.*xp[IDIR]*grd->dx[dir][p->cell[dir]]; /* (rxd\theta) */
+            dx = xp[IDIR]*dxp; /* (r x d\theta) */
           #endif
           
           
@@ -195,9 +200,9 @@ void CalculateCentralAcceleration(Data *d, Grid *grd)
           potp1 = BodyForcePotential(xp[IDIR],xp[JDIR],xp1);
           
           #if GEOMETRY == CARTESIAN || GEOMETRY == POLAR
-            dx = 2.*grd->dx[dir][p->cell[dir]];
+            dx = dxp;
           #elif GEOMETRY == SPHERICAL
-            dx = 2.*xp[IDIR]*sin(xp[JDIR])*grd->dx[dir][p->cell[dir]];
+            dx = xp[IDIR]*sin(xp[JDIR])*dxp;
           #endif
         }
 
