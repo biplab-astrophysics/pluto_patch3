@@ -77,8 +77,13 @@ double SinkGetSubcycleDt(Data *d, Grid *grid)
         #elif GEOMETRY == CYLINDRICAL || GEOMETRY == SPHERICAL
           dx = grid->x[IDIR][p_loc->cell[IDIR]]*sin(grid->x[JDIR][p_loc->cell[JDIR]])*grid->dx[dir][p_loc->cell[dir]];
         #endif
-      }      
+      }
+      #if GEOMETRY == CARTESIAN
+      local_max_vel = MAX(fabs(p_loc->speed[dir]),local_max_vel);
+      #else      
       local_max_vel = MAX(fabs(p_loc->speed_cart[dir]),local_max_vel);
+      #endif
+
       local_min_dx = MIN(local_min_dx, dx);
     }
 
