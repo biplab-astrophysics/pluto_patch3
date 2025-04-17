@@ -410,21 +410,27 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
     ip = p->cell[IDIR];
     jp = p->cell[JDIR];
     kp = p->cell[KDIR];
-    
+
+    #if !UNIFORM_CARTESIAN_GRID    
     vmag = DIM_EXPAND(POW2(p->speed_cart[0]), 
                      +POW2(p->speed_cart[1]), 
                      +POW2(p->speed_cart[2]));
-    vmag = sqrt(vmag);
     
-    #if !UNIFORM_CARTESIAN_GRID
+
     min_dx = MIN(Length_1(ip, jp, kp, grid),
              MIN(Length_2(ip, jp, kp, grid),
                  Length_3(ip, jp, kp, grid)));
     #else
+    vmag = DIM_EXPAND(POW2(p->speed[0]), 
+                     +POW2(p->speed[1]), 
+                     +POW2(p->speed[2]));
+
     min_dx = MIN(grid->dl_min[IDIR],
              MIN(grid->dl_min[JDIR],
                  grid->dl_min[KDIR]));
     #endif
+
+    vmag = sqrt(vmag);
     
     scrh = vmag/(PARTICLES_SINK_NCELL_MAX*min_dx);
     inv_dt = MAX(inv_dt,scrh);
