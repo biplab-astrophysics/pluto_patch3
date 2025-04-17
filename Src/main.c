@@ -245,8 +245,8 @@ int main (int argc, char *argv[])
    ------------------------------------------------------- */  
   
   if ((cmd_line.write == YES)   &&
-      (cmd_line.restart == YES) &&
-      (cmd_line.h5restart == YES)){
+      (cmd_line.restart == NO) &&
+      (cmd_line.h5restart == NO)){
     CheckForOutput   (&data, &runtime, tbeg, grd);
     CheckForAnalysis (&data, &runtime, grd);
   }
