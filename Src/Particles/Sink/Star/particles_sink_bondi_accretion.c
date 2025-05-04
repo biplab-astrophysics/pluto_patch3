@@ -184,15 +184,8 @@ void BondiAccretion(Data *d, Grid *grid)
     alpha = GetBondiAlpha(1.2*min_cell_length/r_BH, gamma);
     rho_inf = rho_mean/alpha;
     
-    if (prank==0){
-      printf("%.8e %.8e %.8e %.8e %.8e %.8e\n", rho_mean, mass_tot, r_BH/min_cell_length, alpha, c_inf, v_inf);
-    }
-    
     Mdot = CalculateBondiHoyleAccretionRate(mass_tot, rho_inf, v_inf, c_inf, gamma);
-    
-    
-    double year = 3600.*24.*356.25;
-    if (prank==0) printf("%.10e %.3e\n",(Mdot*UNIT_MASS/UNIT_TIME)*year/CONST_Msun, r_BH/min_cell_length);
+
     dM = Mdot*g_dt;
 
     
@@ -249,54 +242,52 @@ void BondiAccretion(Data *d, Grid *grid)
         ncell_exclude = 0;
         
         if (r > min_cell_length){
-        for (kk=0; kk<8; kk++){
-          for (jj=0; jj<8; jj++){
-            for (ii=0; ii<8; ii++){
-              x11 = x1l + dx1*((double)ii+0.5);
-              x21 = x2l + dx2*((double)jj+0.5);
-              x31 = x3l + dx3*((double)kk+0.5);
+          for (kk=0; kk<8; kk++){
+            for (jj=0; jj<8; jj++){
+              for (ii=0; ii<8; ii++){
+                x11 = x1l + dx1*((double)ii+0.5);
+                x21 = x2l + dx2*((double)jj+0.5);
+                x31 = x3l + dx3*((double)kk+0.5);
               
-              // specific energy
-              e_sp = dei/dmi;
+                // specific energy
+                e_sp = dei/dmi;
               
-              if (e_sp > 0.){
-                ncell_exclude ++;
-                continue;
-              }
+                if (e_sp > 0.){
+                  ncell_exclude ++;
+                  continue;
+                }
               
-              v11 = dp1i/dmi;
-              v21 = dp2i/dmi;
-              v31 = dp3i/dmi;
+                v11 = dp1i/dmi;
+                v21 = dp2i/dmi;
+                v31 = dp3i/dmi;
               
-              dr1 = x11 - p->coord[IDIR];
-              dr2 = x21 - p->coord[JDIR];
-              dr3 = x31 - p->coord[KDIR];
+                dr1 = x11 - p->coord[IDIR];
+                dr2 = x21 - p->coord[JDIR];
+                dr3 = x31 - p->coord[KDIR];
               
-              dv1 = v11;
-              dv2 = v21;
-              dv3 = v31;
+                dv1 = v11;
+                dv2 = v21;
+                dv3 = v31;
               
-              // specific angular momentum
-              j1 = dr2*dv3 - dr3*dv2;
-              j2 = dr3*dv1 - dr1*dv3;
-              j3 = dr1*dv2 - dr2*dv1;
+                // specific angular momentum
+                j1 = dr2*dv3 - dr3*dv2;
+                j2 = dr3*dv1 - dr1*dv3;
+                j3 = dr1*dv2 - dr2*dv1;
               
-              j_sp = sqrt(POW2(j1)+POW2(j2)+POW2(j3));
+                j_sp = sqrt(POW2(j1)+POW2(j2)+POW2(j3));
 
-              r_min = -(REDUCED_G*p->mass/(2.*e_sp))*(1. - sqrt(1. + (2.*j_sp*e_sp/POW2(REDUCED_G*p->mass))));   
-              if (r_min > min_cell_length/4.){
-                ncell_exclude += 1;
+                r_min = -(REDUCED_G*p->mass/(2.*e_sp))*(1. - sqrt(1. + (2.*j_sp*e_sp/POW2(REDUCED_G*p->mass))));   
+                if (r_min > min_cell_length/4.){
+                  ncell_exclude += 1;
+                }
               }
             }
-          }
-        }// end loop over subcells 
+          }// end loop over subcells 
         }
         ncell_exclude = 0;
         dm = dm*(1.-(double)ncell_exclude/POW3(8.)); 
         mass_rem = MIN(dm, dmc*0.25); // Cap on no more than 25% of total gas mass
         mass_add += mass_rem;
-        
-        printf("%.5lf, %.3e, %.3e   %.5e\n", r, mass_rem, dm, d->Vc[RHO][k][j][i]);
         
         mass_new = (dmc - mass_rem);
         dens_old = d->Vc[RHO][k][j][i];
@@ -308,17 +299,18 @@ void BondiAccretion(Data *d, Grid *grid)
         
         // decompose momentum into radial and transverse components
         p1_rad = (dp1c*dx)*dx/POW2(r);
-        p2_rad = (dp1c*dy)*dy/POW2(r);
-        p3_rad = (dp1c*dz)*dz/POW2(r);
+        p2_rad = (dp2c*dy)*dy/POW2(r);
+        p3_rad = (dp3c*dz)*dz/POW2(r);
         
         p1_trans = dp1c - p1_rad;
         p2_trans = dp2c - p2_rad;
         p3_trans = dp3c - p3_rad;
         
+        
         // reduce the radial momentum by accreted momentum
-        p1_rad_new = p1_rad - p1_rad*mass_rem/dmc;
-        p2_rad_new = p2_rad - p2_rad*mass_rem/dmc;
-        p3_rad_new = p3_rad - p3_rad*mass_rem/dmc;
+        p1_rad_new = (p1_rad - (p1_rad*mass_rem/dmc));
+        p2_rad_new = (p2_rad - (p2_rad*mass_rem/dmc));
+        p3_rad_new = (p3_rad - (p3_rad*mass_rem/dmc));
         
         p1_add += p1_rad*mass_rem/dmc;
         p2_add += p2_rad*mass_rem/dmc;
@@ -409,17 +401,17 @@ void BondiAccretion(Data *d, Grid *grid)
         p_loc->speed[JDIR] = p2_new/p_loc->mass;
         p_loc->speed[KDIR] = p3_new/p_loc->mass;
         
-        DIM_LOOP(dir){
-          p_loc->speed[dir] = 0.;
-          p_loc->coord[dir] = 0.;
-        }
+        //DIM_LOOP(dir){
+        //  p_loc->speed[dir] = 0.;
+        //  p_loc->coord[dir] = 0.;
+        //}
         
         // update velocity of the particle
-        /*
+        
         p_loc->speed[IDIR] += vxcm;
         p_loc->speed[JDIR] += vycm;
         p_loc->speed[KDIR] += vzcm;
-        */
+        
         // update spin of the particle (not that it is not orbital angular momentum
         
         p_loc->angmom[IDIR] += ang_x - p_loc->mass*((p_loc->coord[JDIR]-y_old)*p_loc->speed[KDIR] - (p_loc->coord[KDIR]-z_old)*p_loc->speed[JDIR]);
