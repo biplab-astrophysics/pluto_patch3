@@ -275,7 +275,7 @@ void CalculateSinkToGasAcceleration(Data *d, Grid *grd)
     TOT_LOOP(k,j,i){
       /* Convert to Cartesian coordinate */
       TO_CART_COORD(xp[IDIR], xp[JDIR], xp[KDIR], xpc, ypc, zpc);
-      TO_CART_COORD(grd->x[IDIR][i], grd->x[JDIR][j], grd->x[JDIR][k], xgc, ygc, zgc);
+      TO_CART_COORD(grd->x[IDIR][i], grd->x[JDIR][j], grd->x[KDIR][k], xgc, ygc, zgc);
       
       dx = xpc - xgc;
       dy = ypc - ygc;
