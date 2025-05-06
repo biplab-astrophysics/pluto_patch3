@@ -111,7 +111,7 @@ void BondiAccretion(Data *d, Grid *grid)
       #endif
 
       #if (EOS == IDEAL)
-        gamma_hots = g_gamma;
+        gamma_host = g_gamma;
         cs_host = sqrt(gamma_host*prs_host/dens_host);
       #elif (EOS == ISOTHERMAL)
         gamma_host = 1.0;
