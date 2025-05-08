@@ -76,11 +76,16 @@ class ploadparticles(object):
 		
 		data_typ_tup = []
 		for i in range(int(self.Head_Dict['nfields'][0])):
+			fname = self.Head_Dict['field_names'][i]
+			fdim  = int(self.Head_Dict['field_dim'][i])
+
 			if self.datatype == 'flt':
-				data_typ_tup.append((self.Head_Dict['field_names'][i], np.float32, int(self.Head_Dict['field_dim'][i])))
+				ftype = np.float32
 			else:
-				data_typ_tup.append((self.Head_Dict['field_names'][i], np.double, int(self.Head_Dict['field_dim'][i])))
-	
+				ftype = np.double
+
+			dtype_entry = (fname, ftype if fdim == 1 else (ftype, (fdim,)))
+			data_typ_tup.append(dtype_entry)
 		dt = np.dtype(data_typ_tup)
 		
 		val_ = np.frombuffer(data_,dtype=dt)
