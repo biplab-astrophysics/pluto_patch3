@@ -22,6 +22,10 @@
 #define PARTICLES_TRANSFER         3
 #define PARTICLES_RESTART          4
 
+#ifndef PARTICLES_CR_GC
+  #define PARTICLES_CR_GC   NO
+#endif
+
 #ifndef PARTICLES_LP_SPECTRA
   #define PARTICLES_LP_SPECTRA   NO
 #endif
