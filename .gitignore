@@ -5,3 +5,4 @@ __pycache__/
 **/__pycache__/
 Tools/pyPLUTO/build/
 Tools/pyPLUTO/pyPLUTO.egg*
+Tools/pyPLUTO/dist/
