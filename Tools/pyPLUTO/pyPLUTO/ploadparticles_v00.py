@@ -50,45 +50,56 @@ class ploadparticles(object):
 	def ReadParticleFile(self):
 		print("Reading particle file : %s"%self.fname)
 		fp = open(self.fname,'rb')
+
 		#GET THE HEADER ROUTINE HERE
 		h_lines = 0
 		header = []
 		while (True):
+			pos = fp.tell()
 			ln = fp.readline()
+			if not ln:
+				break #EOF
 			lns = ln.split()
+			if not lns:
+				break # empty line (0 particles)
 			if lns[0] == b'#':
-				if lns[1] != b'PLUTO': header.append((lns[1].decode('utf8'), [i.decode('utf8') for i in lns[2:]]))
+				if lns[1] != b'PLUTO':
+					header.append((lns[1].decode('utf8'), [i.decode('utf8') for i in lns[2:]]))
 			else:
 				break
 			h_lines += 1
+
 		self.Head_Dict = dict(header)
 		fp.close()
-		
-		# SKIP HEADER LINES
-		cnt = 0
-		fp = open(self.fname,'rb')
-		while (cnt < h_lines):
-			fp.readline()
-			cnt += 1
 
-		data_ = fp.read()
+		nfields = int(self.Head_Dict['nfields'][0])
+		field_names = self.Head_Dict['field_names']
+		field_dims = [int(dim) for dim in self.Head_Dict['field_dim']]
+
 		#Create Data type tuple
-		
 		data_typ_tup = []
-		for i in range(int(self.Head_Dict['nfields'][0])):
-			fname = self.Head_Dict['field_names'][i]
-			fdim  = int(self.Head_Dict['field_dim'][i])
-
-			if self.datatype == 'flt':
-				ftype = np.float32
-			else:
-				ftype = np.double
-
+		for fname, fdim in zip(field_names,field_dims):
+			ftype = np.float32 if self.datatype == 'flt' else np.dbl
 			dtype_entry = (fname, ftype if fdim == 1 else (ftype, (fdim,)))
 			data_typ_tup.append(dtype_entry)
+
 		dt = np.dtype(data_typ_tup)
-		
-		val_ = np.frombuffer(data_,dtype=dt)
-		val_dict = {name:val_[name] for name in self.Head_Dict['field_names']}
+
+		with open(self.fname,'rb') as fp:
+			#SKIP THE HEADER LINES
+			for _ in range(h_lines):
+				fp.readline()
+
+			#Read the actual data
+			data_ = fp.read()
+
+		#If data_ is empty, the there is no particles
+		#return empty arrays for all fields
+		if (len(data_) == 0):
+			val_ = np.array([], dtype=dt)
+		else:
+			val_ = np.frombuffer(data_, dtype=dt)
+
+		val_dict = {name:val_[name] for name in field_names}
 		return val_dict
 
