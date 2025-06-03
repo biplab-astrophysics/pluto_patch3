@@ -124,17 +124,17 @@ int AdvanceStep (Data *d, timeStep *Dts, Grid *grid)
   FlagShock (d, grid);
   #endif
 
-/* -- 1b. Update sink particles -- */  
-#if (COOLING == NO && PARTICLES == PARTICLES_SINK)
-  Particles_Sink_Update(d, Dts, g_dt, grid);
-#endif
-
 /* -- 1b. Convert primitive to conservative, save initial stage  -- */
 
   PrimToCons3D(d->Vc, d->Uc, &box, grid);
   RBoxCopy (&box, U0, d->Uc, NVAR, CONS_ARRAY);
 #ifdef STAGGERED_MHD
   DIM_LOOP(nv) TOT_LOOP(k,j,i) Bs0[nv][k][j][i] = d->Vs[nv][k][j][i];
+#endif
+
+/* -- 1b. Update sink particles -- */  
+#if (COOLING == NO && PARTICLES == PARTICLES_SINK)
+  Particles_Sink_Update(d, Dts, g_dt, grid);
 #endif
 
 /* -- 1c. Compute Particles feedback / Advance with pred. step -- */
