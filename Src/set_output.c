@@ -107,7 +107,7 @@ void SetOutput (Data *d, Runtime *runtime)
      -------------------------------------------- */
     
     #if (SELF_GRAV || SOLVE_POISSON || \
-        ((PARTICLES == PARTICLES_SINK) && ((ACTIVE_SINK && SINK_TO_GAS_FORCE) || \
+        ((PARTICLES == PARTICLES_SINK) && ((SINK_TO_GAS_FORCE) || \
           SINK_TYPE == CLUSTER)))
       strcpy(output->var_name[nv],"gpot");
       output->V[nv]   = d->Gpot;
@@ -224,19 +224,6 @@ void SetOutput (Data *d, Runtime *runtime)
         strcpy (output->ext,"ppm");
         for (nv = output->nvar; nv--; ) output->dump_var[nv] = NO;
         break;
-      case SLICE_OUTPUT: /* slice output */
-        strcpy (output->ext, "slc");
-        /* dump velocity variables */
-        DIM_EXPAND(output->dump_var[VX1] = YES;  ,
-                   output->dump_var[VX2] = YES;  ,
-                   output->dump_var[VX3] = YES;)
-        /* dump cell centred magnetic field */          
-        #if (PHYSICS == MHD) || (PHYSICS == RMHD) || (PHYSICS == ResRMHD)
-          DIM_EXPAND(output->dump_var[BX1] = YES;  ,
-                     output->dump_var[BX2] = YES;  ,
-                     output->dump_var[BX3] = YES;)
-        #endif
-        break;
       case PNG_OUTPUT:   /* -- dump density only  -- */
         strcpy (output->ext,"png");
         for (nv = output->nvar; nv--; ) output->dump_var[nv] = NO;
@@ -308,7 +295,7 @@ void SetOutput (Data *d, Runtime *runtime)
 
 /* -- Don't dump gpot for slice output */
   #if (SELF_GRAV || SOLVE_POISSON || \
-      ((PARTICLES == PARTICLES_SINK) && ((ACTIVE_SINK && SINK_TO_GAS_FORCE) || \
+      ((PARTICLES == PARTICLES_SINK) && ((SINK_TO_GAS_FORCE) || \
         SINK_TYPE == CLUSTER)))
   SetOutputVar("gpot", SLICE_OUTPUT, NO);
   #endif  

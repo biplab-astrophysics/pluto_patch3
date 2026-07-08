@@ -130,6 +130,9 @@ void Particles_WriteBinary(particleNode *PHeadRef, double dt_particles,
     if (dump_var[nv++]) darr[i++] = CurNode->p.acc[IDIR];
     if (dump_var[nv++]) darr[i++] = CurNode->p.acc[JDIR];
     if (dump_var[nv++]) darr[i++] = CurNode->p.acc[KDIR];
+    if (dump_var[nv++]) darr[i++] = CurNode->p.acc_ind[IDIR];
+    if (dump_var[nv++]) darr[i++] = CurNode->p.acc_ind[JDIR];
+    if (dump_var[nv++]) darr[i++] = CurNode->p.acc_ind[KDIR];
     if (dump_var[nv++]) darr[i++] = CurNode->p.angmom[IDIR];
     if (dump_var[nv++]) darr[i++] = CurNode->p.angmom[JDIR];
     if (dump_var[nv++]) darr[i++] = CurNode->p.angmom[KDIR];

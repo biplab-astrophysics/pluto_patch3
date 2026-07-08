@@ -10,7 +10,7 @@
 #include "pluto.h"
 
 /* ********************************************************************* */
-void DefineBoundary(double ***rho, MGGrid *grid, BoundaryStruct boundary)
+void DefineBoundary(double ***rho, MGGrid *grid, BStruct boundary)
 /*! 
  * Calculate the boundary values at the cell interfaces along the physical
  * boundaries using multipole expansion of the density field. This function
@@ -366,7 +366,7 @@ void DefineBoundary(double ***rho, MGGrid *grid, BoundaryStruct boundary)
 
 
 /* ********************************************************************* */
-void BoundaryReconstruct(double ***u, BoundaryStruct boundary, MGGrid *grid)
+void BoundaryReconstruct(double ***u, BStruct boundary, MGGrid *grid)
 /*! 
  * Fill the cell centered values at the ghost cell from the values at the 
  * cell edges (as computed from the multipole expansion) by linear extrapolation 

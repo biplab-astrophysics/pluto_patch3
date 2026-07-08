@@ -1,21 +1,94 @@
+/* ///////////////////////////////////////////////////////////////////// */
+/*!
+ * \brief  Clump-based sink particle creation and gas accretion routine.
+ *
+ * This module implements the full pipeline for sink (particle) creation
+ * and gas accretion based on clump finding in a hydrodynamic simulation.
+ *
+ * The workflow is as follows:
+ *
+ * 1. Convert conserved variables to primitive variables.
+ * 2. Identify dense clumps in the gas density field using a threshold
+ *    and structural criteria.
+ * 3. Build clump connectivity using neighbor search and adjacency rules.
+ * 4. Group connected clumps into larger structures.
+ * 5. Merge overlapping or connected clump groups (including MPI shared ones).
+ * 6. Reorder and finalize clump structures.
+ * 7. Compute star formation rates (SFR) for each clump.
+ * 8. Initialize sink particles from previously existing particles.
+ * 9. Associate sinks with clumps and grid cells.
+ * 10. Create new sink particles from eligible clumps.
+ * 11. Accrete gas onto sink particles and update their properties.
+ * 12. Insert newly created sinks into the global particle list.
+ * 13. Perform post-processing merges to remove duplicate/nearby sinks.
+ * 14. Enforce boundary consistency and exchange particle data in MPI runs.
+ *
+ * The algorithm ensures:
+ * - Conservation of mass, momentum, and angular momentum during accretion.
+ * - Consistent sink creation across MPI domains.
+ * - Removal of numerical artifacts from domain decomposition.
+ *
+ * Parallelization:
+ * - MPI-based exchange of clump connectivity and sink data.
+ * - Synchronization barriers ensure consistency after sink updates.
+ *
+ * \author A. Mandal
+ * \date   Maech 15, 2024
+ */
+/* ///////////////////////////////////////////////////////////////////// */
+
 #include "pluto.h"
 
+/* ********************************************************************* */
 void ClusterCreateAddGas(Data *d, Grid *grid)
+/*!
+ * Main driver for cluster (sink particle) creation and gas accretion.
+ *
+ * This function identifies dense clumps in the
+ * computational domain, converts them into sink particles, and updates
+ * their properties by accreting surrounding gas.
+ *
+ * The procedure includes:
+ *
+ * - Density field construction from primitive variables
+ * - Clump detection using threshold-based segmentation
+ * - Neighbor identification and clump grouping
+ * - Optional MPI-aware merging of shared clumps
+ * - Star formation rate estimation per clump
+ * - Initialization of sink particles from existing particle set
+ * - Association of sinks with clumps and grid cells
+ * - Creation of new sinks from eligible clumps
+ * - Gas accretion onto sinks (mass, momentum, angular momentum)
+ * - Updating existing particles and inserting newly created ones
+ * - Post-processing sink merging to avoid duplicates
+ * - Boundary enforcement and MPI exchange of particle data
+ *
+ * Memory management:
+ * - Dynamically allocated clump and density arrays are freed at exit.
+ * - Temporary sink arrays are allocated, expanded, and released safely.
+ *
+ * Parallel considerations:
+ * - MPI synchronization ensures consistent clump/sink states.
+ * - Domain decomposition effects are mitigated via post-merge step.
+ *
+ * \param d     Pointer to PLUTO data structure
+ * \param grid  Pointer to PLUTO grid structure
+ *********************************************************************** */
 {
   int i, j, k, n, dir;
   int nclump;
   int ***acc;
   Clump *clumps;
-  
   RBox box;
-  RBoxDefine(IBEG, IEND, JBEG, JEND, KBEG, KEND, CENTER, &box);
-  
-  ConsToPrim3D (d->Uc, d->Vc, d->flag, &box, grid);
-  
-  
-  double ***dens = ARRAY_3D(NX3_TOT,NX2_TOT,NX1_TOT,double);
-  
+
+  static double ***dens = NULL;
+  if (dens == NULL){
+    dens = ARRAY_3D(NX3_TOT, NX2_TOT, NX1_TOT, double);
+  }
   DOM_LOOP(k,j,i) dens[k][j][i] = d->Vc[RHO][k][j][i];
+  
+  RBoxDefine(IBEG, IEND, JBEG, JEND, KBEG, KEND, CENTER, &box);
+  ConsToPrim3D (d->Uc, d->Vc, d->flag, &box, grid);
   
   ClumpFindOutput clump_info = ClumpFind(dens, CLUMP_DENS_THRESH, CLUMP_JUMP, grid);
   
@@ -181,7 +254,6 @@ void ClusterCreateAddGas(Data *d, Grid *grid)
   
   
   // Free all the allocated data //
-  FreeArray3D((void ***) dens);
   FreeArray3D((void ***) acc);
   FreeClumpsData(clumps, nclump);
   FreeSinkData(sinks,nsink);

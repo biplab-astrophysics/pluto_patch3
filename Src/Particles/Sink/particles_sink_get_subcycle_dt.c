@@ -1,19 +1,67 @@
 /* /////////////////////////////////////////////// */
 /*!
-  \brief Compute the subcycle timestep for the sink particles
-  
-  \author  A. Mandal (amandal@aip.de)
-  \date    July 25, 2023
-*/
-
+ * \brief   Compute the adaptive subcycling timestep for sink particles
+ *
+ * This file contains a single routine that determines the appropriate
+ * time step for the integration of sink particle dynamics in PLUTO.
+ *
+ * The timestep is computed based on multiple dynamical constraints:
+ *
+ *  - Local gravitational acceleration of sink particles
+ *  - Relative distances between sink particles
+ *  - Maximum particle velocities (in Cartesian or curvilinear geometry)
+ *  - Local grid resolution constraints in physical space
+ *
+ * The method combines these constraints to enforce a stable integration
+ * of particle orbits and sink–sink interactions. In particular, the
+ * timestep is limited by:
+ *
+ * \f[
+ *   \Delta t \le C \min \left(
+ *     \sqrt{\frac{r_{\min}}{a_{\max}}},\;
+ *     \frac{\Delta x_{\min}}{v_{\max}}
+ *   \right)
+ * \f]
+ *
+ * where \f$r_{\min}\f$ is the minimum particle separation, \f$a_{\max}\f$
+ * is the maximum particle acceleration, and \f$\Delta x_{\min}\f$ is the
+ * smallest relevant spatial resolution scale in physical coordinates.
+ *
+ * Periodic boundary conditions are accounted for when computing particle
+ * separations using the minimum-image convention. In non-Cartesian
+ * geometries, coordinates are first transformed into Cartesian space
+ * before distance evaluation.
+ *
+ * The resulting timestep is globally reduced across MPI ranks to ensure
+ * consistency in parallel simulations.
+ *
+ * \author  A. Mandal (amandal@aip.de)
+ * \date    July 25, 2023
+ *
+ * \note This routine performs an all-to-all particle distance evaluation
+ *       and may become expensive for large particle numbers.
+ *
+ * \attention The returned timestep is intended for subcycling sink
+ *            particle integration and is not necessarily tied to the
+ *            MHD hydrodynamic timestep.
+ */
 /* /////////////////////////////////////////////// */
-
 
 #include "pluto.h"
 
 /* ********************************************************************* */
 double SinkGetSubcycleDt(Data *d, Grid *grid)
 /*!
+ * \param [in,out] d      pointer to Data structure containing gas and
+ *                        sink particle information (positions, velocities,
+ *                        accelerations, and linked list head)
+ *
+ * \param [in]     grid   pointer to Grid structure containing mesh geometry,
+ *                        cell sizes, coordinate arrays, and domain metrics
+ *
+ * \return                returns the computed sink particle subcycle timestep
+ *                        constrained by dynamical, velocity, and resolution
+ *                        criteria across all MPI domains
  *********************************************************************** */
 {
   int          i, j, k, np, dir;
@@ -110,10 +158,10 @@ double SinkGetSubcycleDt(Data *d, Grid *grid)
         
         #else
         TO_CART_COORD(xp_loc[IDIR], xp_loc[JDIR], xp_loc[KDIR],
-                      xpl, ypl, xpl);
+                      xpl, ypl, zpl);
 
         TO_CART_COORD(xp_glob[IDIR], xp_glob[JDIR], xp_glob[KDIR],
-                      xpg, ypg, xpg);
+                      xpg, ypg, zpg);
         dx = xpl - xpg;
         dy = ypl - ypg;
         dz = zpl - zpg;

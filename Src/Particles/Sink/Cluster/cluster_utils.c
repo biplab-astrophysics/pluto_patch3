@@ -1,6 +1,42 @@
+/* ///////////////////////////////////////////////////////////////////// */
+/*!
+ * \brief Sink particle (star cluster) utilities: creation, association,
+ *        accretion, and merging routines.
+ *
+ * This file implements the infrastructure for handling sink particles
+ * used to represent compact star-forming objects (clusters or stars)
+ * in PLUTO simulations.
+ *
+ * The module provides:
+ *   - Sink ID assignment in serial/parallel runs
+ *   - Association of sink particles with clumps and grid cells
+ *   - Gas accretion onto sinks and hydrodynamic coupling
+ *   - Sink merging (creation-time and global post-processing)
+ *   - Utility routines for memory management and copying
+ *
+ * Parallelization is handled via MPI when PARALLEL is enabled.
+ *
+ * All sink coordinates, velocities, and angular momentum are updated
+ * consistently with local gas removal and momentum conservation.
+ *
+ * \author A. Mandal
+ * \date   Maech 15, 2024
+ */
+/* ///////////////////////////////////////////////////////////////////// */
+
 #include "pluto.h"
 
+/* ********************************************************************* */
 void FreeSinkData(Sink *sinks, int nsink)
+/*!
+ * Free memory associated with sink particle array.
+ *
+ * Frees dynamically allocated cell index arrays (icell, jcell, kcell)
+ * for each sink and then frees the sink array itself.
+ *
+ * \param[in,out] sinks   Array of sink particles
+ * \param[in]     nsink   Number of sinks in array
+ *********************************************************************** */
 {
   int is;
   
@@ -13,7 +49,18 @@ void FreeSinkData(Sink *sinks, int nsink)
   sinks = NULL;
 }
 
+/* ********************************************************************* */
 void SetSinkID(Sink *sinks, int nsink, Grid *grid)
+/*!
+ * Assign unique global IDs to newly created sinks.
+ *
+ * In MPI runs, IDs are made globally unique by offsetting local counts
+ * using an Allgather of newly created sinks across all ranks.
+ *
+ * \param[in,out] sinks   Sink array
+ * \param[in]     nsink   Number of sinks
+ * \param[in]     grid    Grid structure
+ *********************************************************************** */
 {
   int i, m, n;
   int offset;
@@ -59,7 +106,17 @@ void SetSinkID(Sink *sinks, int nsink, Grid *grid)
   
 }
 
+/* ********************************************************************* */
 void CopySinkInfo(Sink *dest, const Sink *src)
+/*!
+ * Deep copy of a sink structure.
+ *
+ * Copies all scalar and vector quantities and performs deep copy
+ * of dynamically allocated cell index arrays.
+ *
+ * \param[out] dest   Destination sink
+ * \param[in]  src    Source sink
+ *********************************************************************** */
 {
   int i;
   dest->id          = src->id;
@@ -88,8 +145,22 @@ void CopySinkInfo(Sink *dest, const Sink *src)
 }
 
 
-
-void SinkAssociateClump(Sink *sinks, int nsink, Clump *clumps, int nclump, Grid *grid)
+/* ********************************************************************* */
+void SinkAssociateClump(Sink *sinks, int nsink, Clump *clumps,
+                        int nclump, Grid *grid)
+/*!
+ * Associate sinks with clumps based on cell membership.
+ *
+ * Determines which sinks belong to which clump by checking whether
+ * the sink lies inside the clump's cell set. Updates both sink and
+ * clump structures.
+ *
+ * \param[in,out] sinks   Sink array
+ * \param[in]     nsink   Number of sinks
+ * \param[in,out] clumps  Clump array
+ * \param[in]     nclump  Number of clumps
+ * \param[in]     grid    Grid structure
+ *********************************************************************** */
 {
   int ic, is, in, ncell;
   int *icell, *jcell, *kcell;
@@ -133,8 +204,29 @@ void SinkAssociateClump(Sink *sinks, int nsink, Clump *clumps, int nclump, Grid 
 }
 
 
-
-Sink *CreateSink(Data *d, Clump *clumps, int nclump, Sink *sinks, int *nsink1, Grid *grid, int r_sink)
+/* ********************************************************************* */
+Sink *CreateSink(Data *d, Clump *clumps, int nclump,
+                 Sink *sinks, int *nsink1, Grid *grid, int r_sink)
+/*!
+ * Create new sink particles from clump local maxima.
+ *
+ * Identifies candidate grid cells above a density/threshold criterion
+ * and spawns sinks if:
+ *   - No existing sink is within r_sink
+ *   - No duplicate sink is created within same clump
+ *
+ * Handles MPI consistency, assigns IDs, and merges local/global lists.
+ *
+ * \param[in]     d         PLUTO Data structure
+ * \param[in,out] clumps    Clump array
+ * \param[in]     nclump    Number of clumps
+ * \param[in,out] sinks     Existing sink array
+ * \param[in,out] nsink1    Number of sinks (updated)
+ * \param[in]     grid      PLUTO Grid structure
+ * \param[in]     r_sink    Sink creation radius (grid units)
+ *
+ * \return Updated sink array (reallocated)
+ *********************************************************************** */
 {
   int nsink = *nsink1;
   int nlocsink;
@@ -331,8 +423,25 @@ Sink *CreateSink(Data *d, Clump *clumps, int nclump, Sink *sinks, int *nsink1, G
 }
 
 
-
-void SinkAssociateCell(Clump *clumps, int nclump, Sink *sinks, int nsink, Grid *grid)
+/* ********************************************************************* */
+void SinkAssociateCell(Clump *clumps, int nclump,
+                       Sink *sinks, int nsink, Grid *grid)
+/*!
+ * Assign grid cells to sinks based on proximity.
+ *
+ * Each cell belonging to a clump is assigned to the nearest sink
+ * associated with that clump. Uses:
+ *   - Brute force for small sink counts
+ *   - k-d tree acceleration for large sink counts
+ *
+ * Updates sink cell lists (icell, jcell, kcell).
+ *
+ * \param[in]     clumps   Clump array
+ * \param[in]     nclump   Number of clumps
+ * \param[in,out] sinks    Sink array
+ * \param[in]     nsink    Number of sinks
+ * \param[in]     grid     PLUTO Grid structure
+ *********************************************************************** */
 {
   int ic, is, n;
   double *x, *y, *z;
@@ -471,8 +580,43 @@ void SinkAssociateCell(Clump *clumps, int nclump, Sink *sinks, int nsink, Grid *
   FreeHashTable(&hashTable);
 }
 
-
+/* ********************************************************************* */
 void SinkAddGas(Data *d, Sink *sinks, int nsink, Grid *grid)
+/*!
+ * \brief Accrete gas from grid cells onto sink particles.
+ *
+ * This routine performs gas accretion onto sink particles by removing
+ * mass, momentum, and energy from the computational grid and transferring
+ * them to the sinks in a conservative manner.
+ *
+ * For each sink, all associated grid cells (icell, jcell, kcell) are
+ * processed to:
+ *   - Compute the mass to be accreted (dm), limited by deltaM and
+ *     a density threshold.
+ *   - Remove this mass from the gas density field.
+ *   - Update pressure consistently (if not isothermal EOS).
+ *   - Accumulate contributions to sink center-of-mass displacement,
+ *     velocity, and angular momentum.
+ *
+ * The sink properties are updated as:
+ *   - Total mass (mass conservation)
+ *   - Position (center-of-mass shift due to accreted gas)
+ *   - Velocity (momentum conservation)
+ *   - Angular momentum (including both gas contribution and orbital term)
+ *   - Mass-weighted age (tage)
+ *
+ * After all sinks are updated:
+ *   - Hydrodynamic variables are converted from primitive to conservative form
+ *   - Boundary conditions are applied to ensure consistency
+ *
+ * This routine ensures strict conservation of mass and momentum
+ * between gas and sink components in the simulation.
+ *
+ * \param[in,out] d       Pointer to PLUTO data structure.
+ * \param[in,out] sinks   Array of sink particles to be updated.
+ * \param[in]     nsink   Number of sink particles.
+ * \param[in]     grid    PLUTO grid structure.
+ *********************************************************************** */
 { 
   int is, n, dir;
   double ***rho, ***vx, ***vy, ***vz, ***deltaM;
@@ -628,7 +772,55 @@ void SinkAddGas(Data *d, Sink *sinks, int nsink, Grid *grid)
 #define KEEP     1
 #define DELETE  -1
 
+/* ********************************************************************* */
 void SinkMergeAfterCreation(Data *d, Grid *grid, int r_merge)
+/*!
+ * \brief Merge newly created sink particles to avoid duplicates.
+ *
+ * This routine performs a post-processing merge step immediately after
+ * sink creation. It is designed to eliminate redundant sinks formed
+ * within the same timestep when they are closer than a prescribed
+ * merging radius.
+ *
+ * Only sinks created in the current timestep (identified by
+ * p->tinj == g_time) are eligible for merging.
+ *
+ * The algorithm operates as follows:
+ *
+ * 1. Gather all sink particles across MPI ranks.
+ * 2. Identify pairs of newly created sinks closer than r_merge.
+ * 3. For each pair:
+ *      - Retain the more massive sink.
+ *      - Transfer mass, momentum, angular momentum, and accretion rate
+ *        from the deleted sink to the retained one.
+ *      - Mark the lower-mass sink for deletion.
+ * 4. Compute mass-weighted averages of:
+ *      - Position
+ *      - Velocity
+ *      - Angular momentum
+ *      - Sink age
+ * 5. Broadcast the final keep/delete decision and merged properties
+ *    to all MPI ranks.
+ * 6. Update the local particle linked list:
+ *      - Modify surviving sinks with merged properties.
+ *      - Physically remove deleted sink particles.
+ *
+ * Conservation properties:
+ *   - Total mass is conserved
+ *   - Linear momentum is conserved via mass-weighted averaging
+ *   - Angular momentum is conserved up to orbital correction terms
+ *
+ * Parallel considerations:
+ *   - Global synchronization of sink lists is required.
+ *   - MPI_Bcast is used to distribute merge decisions.
+ *   - MPI_Allgather is used to map global indices to local ranks.
+ *
+ * \param[in,out] d        Pointer to PLUTO data structure containing
+ *                         particle list and hydrodynamic state.
+ * \param[in]     grid     Computational grid structure.
+ * \param[in]     r_merge  Merge radius in grid units (converted to
+ *                         physical units internally).
+ *********************************************************************** */
 {
   int       i, j, k, m, n, dir;
   int       s1, s2;
@@ -919,7 +1111,42 @@ void SinkMergeAfterCreation(Data *d, Grid *grid, int r_merge)
   FreeArray1D((void *) all_sinks);
 }
 
+/* ********************************************************************* */
 void SinkMerge(Data *d, Grid *grid, int r_merge)
+/*!
+ * \brief Merge newly created sink particles that lie within a specified
+ *        merging radius.
+ *
+ * This routine identifies sink particles that were created during the
+ * current timestep and merges those that are closer than a specified
+ * physical distance (r_merge times the local grid cell size).
+ *
+ * The merge is performed using a mass-weighted scheme:
+ * - The more massive particle is retained.
+ * - The less massive particle is deleted.
+ * - Mass, momentum, angular momentum, and age are conserved using
+ *   mass-weighted averages.
+ *
+ * The algorithm proceeds in several stages:
+ * 1. Gather all sink particles from all MPI ranks into a global list.
+ * 2. Determine all sink pairs within the merge radius.
+ * 3. Mark particles for deletion or retention based on mass.
+ * 4. Compute merged properties (mass, velocity, angular momentum,
+ *    and age) using conservation laws.
+ * 5. Broadcast updated sink properties to all MPI processes.
+ * 6. Update local particle lists and remove deleted sinks.
+ *
+ * Only sinks created at the current time step (tinj == g_time)
+ * are eligible for merging.
+ *
+ * Parallel notes:
+ * - Global reduction and broadcast are used to synchronize sink data.
+ * - Each MPI rank updates its local particle list consistently.
+ *
+ * \param d        Pointer to PLUTO data structure
+ * \param grid     PLUTO grid structure
+ * \param r_merge  Merge radius in units of minimum grid spacing
+ *********************************************************************** */
 {
   int      i, j, k, m, n, dir;
   int      s1, s2;

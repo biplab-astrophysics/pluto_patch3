@@ -73,14 +73,14 @@ void SinkMerge(Data *d, Grid *grid)
         
           if (rad < r_acc){
             m1 = p1->mass;
-            vx1 = p1->coord[IDIR];
-            vy1 = p1->coord[JDIR];
-            vz1 = p1->coord[KDIR];
+            vx1 = p1->speed[IDIR];
+            vy1 = p1->speed[JDIR];
+            vz1 = p1->speed[KDIR];
           
             m2 = p2->mass;
-            vx2 = p2->coord[IDIR];
-            vy2 = p2->coord[JDIR];
-            vz2 = p2->coord[KDIR];
+            vx2 = p2->speed[IDIR];
+            vy2 = p2->speed[JDIR];
+            vz2 = p2->speed[KDIR];
           
             if (rad > 0){
               vrad = (dx*(vx2-vx1) + dy*(vy2-vy1) + dz*(vz2-vz1));

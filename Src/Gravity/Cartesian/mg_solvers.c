@@ -10,8 +10,12 @@
 /* //////////////////////////////////////////// */
 #include "pluto.h"
 
-
-double MG_JacobiSolver(double ***u, double ***S, double sT, MGGrid *grid, BoundaryStruct boundary, double src_coff)
+/* *************************************************************** */
+double MG_JacobiSolver(double ***u, double ***S,
+                       double sT, MGGrid *grid,
+                       BStruct boundary, double src_coff)
+/*!
+ ***************************************************************** */
 {
   int i, j, k;
   double dx, dy, dz, dx2, dy2, dz2;
@@ -29,12 +33,6 @@ double MG_JacobiSolver(double ***u, double ***S, double sT, MGGrid *grid, Bounda
   dy = grid->dx[JDIR][jbeg];
   dz = grid->dx[KDIR][kbeg];
   
-  #ifdef PARALLEL
-    MPI_Comm comm = grid->comm;
-    int *l_nbr    = grid->l_nbr;
-    int *r_nbr    = grid->r_nbr;
-  #endif
-  
   dx2 = dx*dx; 
   dy2 = dy*dy; 
   dz2 = dz*dz;
@@ -43,7 +41,9 @@ double MG_JacobiSolver(double ***u, double ***S, double sT, MGGrid *grid, Bounda
   
   dt_par = 0.99/(2.*inv_dt); 
   
-  double ***v = ARRAY_3D(grid->np_tot[KDIR], grid->np_tot[JDIR], grid->np_tot[IDIR], double);
+  double ***v = ARRAY_3D(grid->np_tot[KDIR],
+                         grid->np_tot[JDIR],
+                         grid->np_tot[IDIR], double);
   
   BoundaryReconstruct(u, boundary, grid);
   
@@ -56,7 +56,7 @@ double MG_JacobiSolver(double ***u, double ***S, double sT, MGGrid *grid, Bounda
   }
   
   #ifdef PARALLEL
-    BoundaryExchange3D(grid, l_nbr, r_nbr , MPI_DOUBLE, (char *) v[0][0], comm);
+    BExchange3D((char *) v[0][0], MPI_DOUBLE, grid);
   #endif
   for(k=kbeg; k<=kend; k++){
     for(j=jbeg; j<=jend; j++){
@@ -74,7 +74,12 @@ double MG_JacobiSolver(double ***u, double ***S, double sT, MGGrid *grid, Bounda
   return res;
 }
 
-double MG_GaussSeidelSolver(double ***u, double ***S, double sT, MGGrid *grid, BoundaryStruct boundary, double src_coff)
+/* *************************************************************** */
+double MG_GaussSeidelSolver(double ***u, double ***S,
+                            double sT, MGGrid *grid,
+                            BStruct boundary, double src_coff)
+/*!
+ ***************************************************************** */
 {
   int i, j, k, jsw, lsw, ksw, m;
   double dx, dy, dz, dx2, dy2, dz2;
@@ -89,12 +94,6 @@ double MG_GaussSeidelSolver(double ***u, double ***S, double sT, MGGrid *grid, B
   dx = grid->dx[IDIR][ibeg];
   dy = grid->dx[JDIR][jbeg];
   dz = grid->dx[KDIR][kbeg];
-
-  #ifdef PARALLEL  
-    MPI_Comm comm = grid->comm;
-    int *l_nbr    = grid->l_nbr;
-    int *r_nbr    = grid->r_nbr;
-  #endif
   
   dx2 = dx*dx; 
   dy2 = dy*dy; 
@@ -109,7 +108,7 @@ double MG_GaussSeidelSolver(double ***u, double ***S, double sT, MGGrid *grid, B
     BoundaryReconstruct(u, boundary, grid);
     
     #ifdef PARALLEL
-      BoundaryExchange3D(grid, l_nbr, r_nbr , MPI_DOUBLE, (char *) u[0][0], comm);
+      BExchange3D((char *) u[0][0], MPI_DOUBLE, grid);
     #endif
     
     jsw=ksw;
@@ -135,7 +134,12 @@ double MG_GaussSeidelSolver(double ***u, double ***S, double sT, MGGrid *grid, B
   return res;
 }
 
-double MG_SORSolver(double ***u, double ***S, double sT, MGGrid *grid, BoundaryStruct boundary, double src_coff)
+/* *************************************************************** */
+double MG_SORSolver(double ***u, double ***S,
+                    double sT, MGGrid *grid,
+                    BStruct boundary, double src_coff)
+/*!
+ ***************************************************************** */
 {
   int i, j, k, jsw, lsw, ksw, m;
   double dx, dy, dz, dx2, dy2, dz2;
@@ -155,12 +159,6 @@ double MG_SORSolver(double ***u, double ***S, double sT, MGGrid *grid, BoundaryS
   dy = grid->dx[JDIR][jbeg];
   dz = grid->dx[KDIR][kbeg];
   
-  #ifdef PARALLEL
-    MPI_Comm comm = grid->comm;
-    int *l_nbr    = grid->l_nbr;
-    int *r_nbr    = grid->r_nbr;
-  #endif
-  
   dx2 = dx*dx; 
   dy2 = dy*dy; 
   dz2 = dz*dz;
@@ -170,8 +168,12 @@ double MG_SORSolver(double ***u, double ***S, double sT, MGGrid *grid, BoundaryS
   dt_par = 0.6/(2.*inv_dt);
   
   #ifndef omega
-    double dt    = 1./(1./(dx*dx) + 1./(dy*dy) + 1./(dz*dz));
-    double rho_J = dt*(cos(CONST_PI/(g_nx))/(dx2) + cos(CONST_PI/(g_ny))/(dy2) + cos(CONST_PI/(g_nz))/(dz2));
+    double dt    = 1./(1./(dx*dx) +
+                       1./(dy*dy) +
+                       1./(dz*dz));
+    double rho_J = dt*(cos(CONST_PI/(g_nx))/(dx2) +
+                       cos(CONST_PI/(g_ny))/(dy2) +
+                       cos(CONST_PI/(g_nz))/(dz2));
     double omega = 2./(1.+sqrt(1.- rho_J*rho_J));
   #endif 
   
@@ -180,7 +182,7 @@ double MG_SORSolver(double ***u, double ***S, double sT, MGGrid *grid, BoundaryS
     BoundaryReconstruct(u, boundary, grid);
     
     #ifdef PARALLEL
-      BoundaryExchange3D(grid, l_nbr, r_nbr , MPI_DOUBLE, (char *) u[0][0], comm);
+      BExchange3D((char *) u[0][0], MPI_DOUBLE, grid);
     #endif
     
     jsw=ksw;
@@ -207,7 +209,12 @@ double MG_SORSolver(double ***u, double ***S, double sT, MGGrid *grid, BoundaryS
   return res;
 }
 
-void CalculateRHS(double ***u, double ***S, double sT, double ***rhs, MGGrid *grid, double src_coff)
+/* *************************************************************** */
+void CalculateRHS(double ***u, double ***S,
+                  double sT, double ***rhs,
+                  MGGrid *grid, double src_coff)
+/*!
+ ***************************************************************** */
 {
   int i, j, k;
   double dx, dy, dz;
@@ -233,7 +240,10 @@ void CalculateRHS(double ***u, double ***S, double sT, double ***rhs, MGGrid *gr
   }
 }
 
+/* *************************************************************** */
 void CopyBoundary(double ***Y, double ***u, MGGrid *grid)
+/*!
+ ***************************************************************** */
 {
   int i,j,k;
   
@@ -263,7 +273,13 @@ void CopyBoundary(double ***Y, double ***u, MGGrid *grid)
   }
 }
 
-double MG_RKLSolver(double ***u, double ***S, double sT, int s_RKL, MGGrid *grid, BoundaryStruct boundary, double src_coff)
+/* *************************************************************** */
+double MG_RKLSolver(double ***u, double ***S,
+                    double sT, int s_RKL,
+                    MGGrid *grid, BStruct boundary,
+                    double src_coff)
+/*!
+ ***************************************************************** */
 {
   int i, j, k, m;
   double mu_m, nu_m, mu_tilde_m, w1;
@@ -283,20 +299,21 @@ double MG_RKLSolver(double ***u, double ***S, double sT, int s_RKL, MGGrid *grid
   dy2 = dy*dy; 
   dz2 = dz*dz;
 
-  #ifdef PARALLEL  
-    MPI_Comm comm = grid->comm;
-    int *l_nbr    = grid->l_nbr;
-    int *r_nbr    = grid->r_nbr;
-  #endif
-
-
 
   BoundaryReconstruct(u, boundary, grid);
   
-  Y_m1  = ARRAY_3D(grid->np_tot[KDIR], grid->np_tot[JDIR], grid->np_tot[IDIR], double);
-  Y_m2  = ARRAY_3D(grid->np_tot[KDIR], grid->np_tot[JDIR], grid->np_tot[IDIR], double);
-  MY_0  = ARRAY_3D(grid->np_tot[KDIR], grid->np_tot[JDIR], grid->np_tot[IDIR], double);
-  MY_m1 = ARRAY_3D(grid->np_tot[KDIR], grid->np_tot[JDIR], grid->np_tot[IDIR], double);
+  Y_m1  = ARRAY_3D(grid->np_tot[KDIR],
+                   grid->np_tot[JDIR],
+                   grid->np_tot[IDIR], double);
+  Y_m2  = ARRAY_3D(grid->np_tot[KDIR],
+                   grid->np_tot[JDIR],
+                   grid->np_tot[IDIR], double);
+  MY_0  = ARRAY_3D(grid->np_tot[KDIR],
+                   grid->np_tot[JDIR],
+                   grid->np_tot[IDIR], double);
+  MY_m1 = ARRAY_3D(grid->np_tot[KDIR],
+                   grid->np_tot[JDIR],
+                   grid->np_tot[IDIR], double);
   
   CopyBoundary(Y_m1,u,grid);
   CopyBoundary(Y_m2,u,grid);
@@ -310,7 +327,7 @@ double MG_RKLSolver(double ***u, double ***S, double sT, int s_RKL, MGGrid *grid
   w1=2./(s_RKL*s_RKL + s_RKL);
   
   #ifdef PARALLEL
-    BoundaryExchange3D(grid, l_nbr, r_nbr, MPI_DOUBLE, (char *) u[0][0], comm);
+    BExchange3D((char *) u[0][0], MPI_DOUBLE, grid);
   #endif
   
   CalculateRHS(u, S, sT, MY_0, grid, src_coff);
@@ -334,7 +351,7 @@ double MG_RKLSolver(double ***u, double ***S, double sT, int s_RKL, MGGrid *grid
     BoundaryReconstruct(Y_m1, boundary, grid);
     
     #ifdef PARALLEL
-      BoundaryExchange3D(grid, l_nbr, r_nbr, MPI_DOUBLE, (char *) Y_m1[0][0], comm);
+      BExchange3D((char *) Y_m1[0][0], MPI_DOUBLE, grid);
     #endif
     
     CalculateRHS(Y_m1,S,sT,MY_m1,grid, src_coff);

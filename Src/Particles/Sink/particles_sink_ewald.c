@@ -21,7 +21,85 @@
   #define  sinkEwaldSeriesN  5
 #endif
 
+/* ********************************************************************* */
 void CalculateEwaldField()
+/*!
+ * Precompute the Ewald correction field for periodic gravitational
+ * interactions in a triply-periodic domain.
+ *
+ * This routine evaluates the long-range contribution of the periodic
+ * Green’s function for Newtonian gravity using a standard Ewald
+ * decomposition into real-space and Fourier-space sums.
+ *
+ * The total correction field is defined as:
+ *
+ * \f[
+ *   \mathbf{F}(\mathbf{r}) =
+ *   \mathbf{F}_{\mathrm{real}}(\mathbf{r})
+ * + \mathbf{F}_{\mathrm{fourier}}(\mathbf{r})
+ * - \frac{\mathbf{r}}{r^3}
+ * \f]
+ *
+ * where:
+ *  - the real-space contribution sums over periodic images in physical space,
+ *  - the Fourier-space contribution sums over reciprocal lattice vectors,
+ *  - the last term subtracts the singular self-contribution.
+ *
+ * The real-space part is computed as:
+ *
+ * \f[
+ *   \mathbf{F}_{\mathrm{real}} =
+ *   \sum_{\mathbf{n}}
+ *   \left[
+ *   \mathrm{erfc}(\alpha r_{\mathbf{n}})
+ *   + \frac{2 \alpha r_{\mathbf{n}}}{\sqrt{\pi}}
+ *     e^{-\alpha^2 r_{\mathbf{n}}^2}
+ *   \right]
+ *   \frac{\mathbf{r}_{\mathbf{n}}}{r_{\mathbf{n}}^3}
+ * \f]
+ *
+ * where \f$\mathbf{r}_{\mathbf{n}} = \mathbf{r} + \mathbf{n}L\f$
+ * and the sum runs over periodic image vectors within a truncated radius.
+ *
+ * The Fourier-space contribution is given by:
+ *
+ * \f[
+ *   \mathbf{F}_{\mathrm{fourier}} =
+ *   \sum_{\mathbf{h}\neq 0}
+ *   \frac{2 \pi}{V}
+ *   \frac{e^{-k^2/(4\alpha^2)}}{k^2}
+ *   \sin(\mathbf{k}\cdot\mathbf{r}) \, \mathbf{h}
+ * \f]
+ *
+ * where \f$\mathbf{h}\f$ are integer wavevectors and anisotropic box
+ * scaling is applied for non-cubic domains.
+ *
+ * The parameter \f$\alpha\f$ controls the real/fourier splitting scale,
+ * and the summations are truncated using spherical cutoffs in both
+ * real and Fourier spaces for efficiency.
+ *
+ * The computed field is stored on a 3D grid:
+ *
+ * \f[
+ *   \mathbf{EwaldField}(i,j,k)
+ * \f]
+ *
+ * and distributed across MPI ranks using a domain decomposition,
+ * followed by a global reduction.
+ *
+ * \note The implementation assumes a rectangular periodic box and
+ *       applies anisotropic rescaling in the Fourier summation for
+ *       non-unity aspect ratios.
+ *
+ * \note The self-interaction term is explicitly subtracted to avoid
+ *       divergence at \f$r = 0\f$.
+ *
+ * \attention This routine is computationally expensive and typically
+ *            executed only once during initialization.
+ *
+ * \param [out] EwaldField  precomputed Ewald correction force field
+ *
+ *********************************************************************** */
 {
   int    i, j, k, nx, ny, nz, idim;
   int    es_nx, es_ny, es_nz, es_nrx, es_nry, es_nrz;
@@ -154,22 +232,86 @@ void CalculateEwaldField()
           }
 
           r = sqrt(x*x + y*y + z*z);
-          locEwaldF[IDIR][k][j][i] = -locEwaldF[IDIR][k][j][i] + x/pow(r+1.e-99,3.);
-          locEwaldF[JDIR][k][j][i] = -locEwaldF[JDIR][k][j][i] + y/pow(r+1.e-99,3.);
-          locEwaldF[KDIR][k][j][i] = -locEwaldF[KDIR][k][j][i] + z/pow(r+1.e-99,3.);
+          locEwaldF[IDIR][k][j][i] = -locEwaldF[IDIR][k][j][i] 
+                                     + x/pow(r+1.e-99,3.);
+          locEwaldF[JDIR][k][j][i] = -locEwaldF[JDIR][k][j][i] 
+                                     + y/pow(r+1.e-99,3.);
+          locEwaldF[KDIR][k][j][i] = -locEwaldF[KDIR][k][j][i] 
+                                     + z/pow(r+1.e-99,3.);
         }
       }
     }
   }
   #ifdef PARALLEL
-    MPI_Allreduce((char *)locEwaldF[0][0][0], (char *) EwaldField[0][0][0], 3*nx*ny*nz, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce((char *)locEwaldF[0][0][0], 
+                  (char *) EwaldField[0][0][0], 
+                  3*nx*ny*nz, MPI_DOUBLE, 
+                  MPI_SUM, MPI_COMM_WORLD);
   #endif
 
   FreeArray4D((void *) locEwaldF);
 }
 
-
-void EwaldCorrection(double x, double y, double z, double *xc, double *yc, double *zc)
+/* ********************************************************************* */
+void EwaldCorrection(double x, double y, double z, 
+                     double *xc, double *yc, double *zc)
+/*!
+ * Interpolate the precomputed Ewald correction field at an arbitrary
+ * spatial location using trilinear interpolation.
+ *
+ * This routine evaluates the periodic gravitational correction force
+ * by sampling the discrete Ewald field \f$\mathbf{F}_{\mathrm{Ewald}}\f$
+ * defined on a uniform auxiliary grid and interpolating it to the
+ * requested position \f$(x,y,z)\f$.
+ *
+ * The continuous coordinates are mapped to normalized Ewald-grid indices:
+ *
+ * \f[
+ *   i = x \, \Delta x_{\mathrm{Ewald}}, \quad
+ *   j = y \, \Delta y_{\mathrm{Ewald}}, \quad
+ *   k = z \, \Delta z_{\mathrm{Ewald}}
+ * \f]
+ *
+ * and the fractional distances within the cell are used to construct
+ * trilinear weights:
+ *
+ * \f[
+ *   w_{000} = (1-p)(1-q)(1-r), \quad
+ *   w_{001} = (1-p)(1-q)r, \quad \ldots \quad
+ *   w_{111} = pqr
+ * \f]
+ *
+ * where \f$p, q, r \in [0,1]\f$ denote the local fractional coordinates
+ * inside the Ewald grid cell.
+ *
+ * The interpolated correction is then obtained as:
+ *
+ * \f[
+ *   \mathbf{F}(x,y,z) =
+ *   \sum_{a,b,c \in \{0,1\}}
+ *   w_{abc} \, \mathbf{F}_{\mathrm{Ewald}}(i+a, j+b, k+c)
+ * \f]
+ *
+ * separately for each Cartesian component.
+ *
+ * Boundary checks ensure that the interpolation indices remain inside
+ * the valid Ewald grid domain. Out-of-bounds access results in a fatal
+ * error, as the Ewald field is only defined on a finite precomputed
+ * support.
+ *
+ * \note This routine assumes a uniform Ewald grid constructed during
+ *       initialization by CalculateEwaldField().
+ *
+ * \note Trilinear interpolation is used for efficiency; higher-order
+ *       interpolation is not required due to the smoothness of the
+ *       Ewald correction field.
+ *
+ * \param [in]  x,y,z   physical coordinates where the correction is evaluated
+ * \param [out] xc      x-component of Ewald correction force
+ * \param [out] yc      y-component of Ewald correction force
+ * \param [out] zc      z-component of Ewald correction force
+ *
+ *********************************************************************** */
 {
   int    i, j, k, ip1, jp1, kp1;
   double idouble, jdouble, kdouble, p, q, r, omp, omq, omr;
@@ -235,7 +377,42 @@ void EwaldCorrection(double x, double y, double z, double *xc, double *yc, doubl
 
 }
 
+/* ********************************************************************* */
 void CorrectForPeriodicBC(double *x, double *y, double *z)
+/*!
+ * Apply periodic boundary conditions using the minimum-image convention
+ * for Cartesian coordinates.
+ *
+ * This routine shifts a displacement vector \f$(x,y,z)\f$ into the
+ * primary simulation domain by enforcing periodicity along each axis.
+ * The correction ensures that separations between two points are always
+ * computed using the shortest periodic distance.
+ *
+ * For each coordinate component, the following mapping is applied:
+ *
+ * \f[
+ *   x \leftarrow x \pm L_x \quad \text{if} \quad |x| > L_x/2
+ * \f]
+ *
+ * and similarly for \f$y\f$ and \f$z\f$, where \f$L_x, L_y, L_z\f$
+ * are the domain lengths in each direction.
+ *
+ * This implements the minimum-image convention commonly used in
+ * particle–particle and particle–mesh gravitational calculations to
+ * avoid discontinuities at periodic boundaries.
+ *
+ * \note This routine assumes that the input is a displacement vector,
+ *       not an absolute coordinate.
+ *
+ * \note Only a single wrap is applied; it assumes that the domain
+ *       length is large enough that no coordinate exceeds one box
+ *       length in magnitude.
+ *
+ * \param [in,out] x   x-component of displacement vector
+ * \param [in,out] y   y-component of displacement vector
+ * \param [in,out] z   z-component of displacement vector
+ *
+ *********************************************************************** */
 {
   if (*x <  -0.5*g_domLength[IDIR])  *x = *x + g_domLength[IDIR];
   if (*x > +0.5*g_domLength[IDIR])  *x = *x - g_domLength[IDIR];

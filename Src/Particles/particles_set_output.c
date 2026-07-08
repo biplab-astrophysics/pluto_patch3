@@ -120,6 +120,9 @@ void Particles_SetOutput (Data *d, Runtime *runtime)
     strcpy(output->var_name[i++], "ax1");
     strcpy(output->var_name[i++], "ax2");
     strcpy(output->var_name[i++], "ax3");
+    strcpy(output->var_name[i++], "ax1_ind");
+    strcpy(output->var_name[i++], "ax2_ind");
+    strcpy(output->var_name[i++], "ax3_ind");
     strcpy(output->var_name[i++], "Lx1");
     strcpy(output->var_name[i++], "Lx2");
     strcpy(output->var_name[i++], "Lx3");

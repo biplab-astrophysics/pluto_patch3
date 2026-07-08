@@ -10,7 +10,10 @@
 /* //////////////////////////////////////////// */
 #include "pluto.h"
 
+/* *************************************************************** */
 void UpdatePeriodicBoundary(double ***u, int par_dim[], MGGrid *grd)
+/*!
+ ***************************************************************** */
 {
   int i,j,k;
   int nx, ny, nz;
@@ -51,7 +54,10 @@ void UpdatePeriodicBoundary(double ***u, int par_dim[], MGGrid *grd)
   }
 }
 
+/* *************************************************************** */
 double Jacobi3D(double ***u, double ***S, double sT, MGGrid *grid)
+/*!
+ ***************************************************************** */
 {
   int i, j, k;
   double dx, dy, dz, dx2, dy2, dz2;
@@ -69,15 +75,9 @@ double Jacobi3D(double ***u, double ***S, double sT, MGGrid *grid)
   
   int  par_dim[3] = {0, 0, 0};
 
-  #ifdef PARALLEL  
-    MPI_Comm comm = grid->comm;
-    int *l_nbr    = grid->l_nbr;
-    int *r_nbr    = grid->r_nbr;
-
-    DIM_EXPAND(par_dim[0] = grid->nproc[IDIR] > 1;  ,
-               par_dim[1] = grid->nproc[JDIR] > 1;  ,
-               par_dim[2] = grid->nproc[KDIR] > 1;)
-  #endif
+  DIM_EXPAND(par_dim[0] = grid->nproc[IDIR] > 1;  ,
+              par_dim[1] = grid->nproc[JDIR] > 1;  ,
+              par_dim[2] = grid->nproc[KDIR] > 1;)
   
   dx2 = dx*dx; 
   dy2 = dy*dy; 
@@ -101,7 +101,7 @@ double Jacobi3D(double ***u, double ***S, double sT, MGGrid *grid)
     }
   }
   #ifdef PARALLEL
-    BoundaryExchange3D(grid, l_nbr, r_nbr , MPI_DOUBLE, (char *) v[0][0], comm);
+  BExchange3D((char *) v[0][0], MPI_DOUBLE, grid);
   #endif
 
   double res=0.0;
@@ -122,7 +122,10 @@ double Jacobi3D(double ***u, double ***S, double sT, MGGrid *grid)
   return res;
 }
 
+/* *************************************************************** */
 double GaussSeidel3D(double ***u, double ***S, double sT, MGGrid *grid)
+/*!
+ ***************************************************************** */
 {
   int i, j, k, jsw, lsw, ksw, m;
   double dx, dy, dz, dx2, dy2, dz2;
@@ -137,22 +140,15 @@ double GaussSeidel3D(double ***u, double ***S, double sT, MGGrid *grid)
   int jbeg = grid->lbeg[JDIR], jend = grid->lend[JDIR];
   int kbeg = grid->lbeg[KDIR], kend = grid->lend[KDIR];
   
-  
   dx = grid->dx[IDIR][ibeg];
   dy = grid->dx[JDIR][jbeg];
   dz = grid->dx[KDIR][kbeg];
 
   int  par_dim[3] = {0, 0, 0};
 
-  #ifdef PARALLEL  
-    MPI_Comm comm = grid->comm;
-    int *l_nbr    = grid->l_nbr;
-    int *r_nbr    = grid->r_nbr;
-
-    DIM_EXPAND(par_dim[0] = grid->nproc[IDIR] > 1;  ,
-               par_dim[1] = grid->nproc[JDIR] > 1;  ,
-               par_dim[2] = grid->nproc[KDIR] > 1;)
-  #endif
+  DIM_EXPAND(par_dim[0] = grid->nproc[IDIR] > 1;  ,
+             par_dim[1] = grid->nproc[JDIR] > 1;  ,
+             par_dim[2] = grid->nproc[KDIR] > 1;)
   
   dx2 = dx*dx; 
   dy2 = dy*dy; 
@@ -169,7 +165,7 @@ double GaussSeidel3D(double ***u, double ***S, double sT, MGGrid *grid)
     #endif
     
     #ifdef PARALLEL
-      BoundaryExchange3D(grid, l_nbr, r_nbr , MPI_DOUBLE, (char *) u[0][0], comm);
+      BExchange3D((char *) u[0][0], MPI_DOUBLE, grid);
     #endif
     
     jsw=ksw;
@@ -194,7 +190,11 @@ double GaussSeidel3D(double ***u, double ***S, double sT, MGGrid *grid)
   return res;
 }
 
-double SOR3D(double ***u, double ***S, double sT, MGGrid *grid, double *omega)
+/* *************************************************************** */
+double SOR3D(double ***u, double ***S, double sT,
+             MGGrid *grid, double *omega)
+/*!
+ ***************************************************************** */
 {
   int i, j, k, jsw, lsw, ksw, m;
   double dx, dy, dz, dx2, dy2, dz2;
@@ -219,15 +219,9 @@ double SOR3D(double ***u, double ***S, double sT, MGGrid *grid, double *omega)
   
   int  par_dim[3] = {0, 0, 0};
 
-  #ifdef PARALLEL  
-    MPI_Comm comm = grid->comm;
-    int *l_nbr    = grid->l_nbr;
-    int *r_nbr    = grid->r_nbr;
-
-    DIM_EXPAND(par_dim[0] = grid->nproc[IDIR] > 1;  ,
-               par_dim[1] = grid->nproc[JDIR] > 1;  ,
-               par_dim[2] = grid->nproc[KDIR] > 1;)
-  #endif
+  DIM_EXPAND(par_dim[0] = grid->nproc[IDIR] > 1;  ,
+              par_dim[1] = grid->nproc[JDIR] > 1;  ,
+              par_dim[2] = grid->nproc[KDIR] > 1;)
   
   dx2 = dx*dx; 
   dy2 = dy*dy; 
@@ -243,7 +237,7 @@ double SOR3D(double ***u, double ***S, double sT, MGGrid *grid, double *omega)
       UpdatePeriodicBoundary(u,par_dim,grid);
     #endif
     #ifdef PARALLEL
-      BoundaryExchange3D(grid, l_nbr, r_nbr , MPI_DOUBLE, (char *) u[0][0], comm);
+      BExchange3D((char *) u[0][0], MPI_DOUBLE, grid);
     #endif
     
     jsw=ksw;
@@ -269,7 +263,11 @@ double SOR3D(double ***u, double ***S, double sT, MGGrid *grid, double *omega)
   return res;
 }
 
-void calRHS3D(double ***u, double ***S, double sT, double ***rhs, MGGrid *grid)
+/* *************************************************************** */
+void calRHS3D(double ***u, double ***S, double sT,
+              double ***rhs, MGGrid *grid)
+/*!
+ ***************************************************************** */
 {
   int i, j, k;
   double dx, dy, dz;
@@ -299,7 +297,12 @@ void calRHS3D(double ***u, double ***S, double sT, double ***rhs, MGGrid *grid)
 }
 
 
-double RKL3D(double ***u, double ***Y_m1, double ***Y_m2, double ***MY_0, double ***MY_m1, double ***S, double sT, int s_RKL, MGGrid *grid)
+/* *************************************************************** */
+double RKL3D(double ***u, double ***Y_m1, double ***Y_m2,
+             double ***MY_0, double ***MY_m1, double ***S,
+             double sT, int s_RKL, MGGrid *grid)
+/*!
+ ***************************************************************** */
 {
   int i, j, k, m, nx, ny, nz;
   double mu_m, nu_m, mu_tilde_m, w1;
@@ -319,16 +322,10 @@ double RKL3D(double ***u, double ***Y_m1, double ***Y_m2, double ***MY_0, double
   dz2 = dz*dz;
 
   int par_dim[3] = {0,0,0};
-  
-  #ifdef PARALLEL  
-    MPI_Comm comm = grid->comm;
-    int *l_nbr    = grid->l_nbr;
-    int *r_nbr    = grid->r_nbr;
     
-    DIM_EXPAND(par_dim[0] = grid->nproc[IDIR] > 1;  ,
-               par_dim[1] = grid->nproc[JDIR] > 1;  ,
-               par_dim[2] = grid->nproc[KDIR] > 1;)
-  #endif
+  DIM_EXPAND(par_dim[0] = grid->nproc[IDIR] > 1;  ,
+              par_dim[1] = grid->nproc[JDIR] > 1;  ,
+              par_dim[2] = grid->nproc[KDIR] > 1;)
   
   inv_dt = (1./dx2) + (1./dy2) + (1./dz2);
   
@@ -342,7 +339,7 @@ double RKL3D(double ***u, double ***Y_m1, double ***Y_m2, double ***MY_0, double
   #endif
   
   #ifdef PARALLEL
-    BoundaryExchange3D(grid, l_nbr, r_nbr, MPI_DOUBLE, (char *) u[0][0], comm);
+    BExchange3D((char *) u[0][0], MPI_DOUBLE, grid);
   #endif
   
   calRHS3D(u, S, sT, MY_0, grid);
@@ -367,7 +364,7 @@ double RKL3D(double ***u, double ***Y_m1, double ***Y_m2, double ***MY_0, double
     #endif
     
     #ifdef PARALLEL
-      BoundaryExchange3D(grid, l_nbr, r_nbr, MPI_DOUBLE, (char *) Y_m1[0][0], comm);
+      BExchange3D((char *) Y_m1[0][0], MPI_DOUBLE, grid);
     #endif
     
     calRHS3D(Y_m1,S,sT,MY_m1,grid);

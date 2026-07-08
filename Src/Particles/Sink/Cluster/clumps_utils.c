@@ -1,19 +1,93 @@
+#include <stddef.h>
+/* ///////////////////////////////////////////////////////////////////// */
+/*!
+ \file
+ \brief Clump identification and analysis utilities.
+
+ This module implements a full suite of routines for the identification,
+ characterization, merging, and analysis of clumps in a 3D computational
+ grid.
+
+ Clumps are defined as connected regions of cells satisfying a scalar
+ threshold criterion (typically density or overdensity). The module
+ provides tools to construct these objects, compute their physical
+ properties, and merge them based on morphological and dynamical criteria.
+
+ The main functionalities include:
+
+ 1. Identification and manipulation of clump-connected regions.
+ 2. Boundary detection and neighbor identification between clumps.
+ 3. Construction of adjacency graphs based on saddle-point connectivity.
+ 4. Grouping of clumps using depth-first search (DFS) on merge graphs.
+ 5. Merging of clumps across local and MPI domain boundaries.
+ 6. Computation of physical diagnostics including:
+    - Velocity dispersion and virial parameter
+    - Mach number and thermodynamic state
+    - Magnetic beta (for MHD/RMHD cases)
+    - Star formation rate (turbulence-regulated model)
+ 7. Assignment of accretion/mass deposition fields.
+
+ The star formation model assumes a turbulence-regulated framework in
+ which the SFR is determined by the statistical properties of the density
+ field and the virial balance of each clump.
+
+ In parallel runs (MPI enabled), clumps crossing domain boundaries are
+ detected, communicated, and merged to ensure global consistency.
+
+ Key assumptions:
+ - Cartesian structured grid
+ - Log-normal density statistics for turbulent gas
+ - Threshold-based clump identification
+ - Sink-free (Eulerian) gas-to-star conversion model
+
+ \author A. Mandal (amandal@aip.de)
+ \date   March 15, 2024
+ */
+/* ///////////////////////////////////////////////////////////////////// */
+
 #include "pluto.h"
 
-#define UNIT_TIME  ((UNIT_LENGTH)/(UNIT_VELOCITY))
+#ifndef UNIT_TIME
+  #define UNIT_TIME  ((UNIT_LENGTH)/(UNIT_VELOCITY))
+#endif
 
 // compare function for qsort
-int compare(const void *a, const void *b){
+/* ********************************************************************* */
+int compare(const void *a, const void *b)
+/*!
+ * Compare function for integer sorting (qsort).
+ *
+ * Used to sort integer arrays in ascending order.
+ *********************************************************************** */
+{
   return (*(int *)a - *(int *)b);
 }
 
 /* argsort routine */
+/* ********************************************************************* */
 int compareElements(const void *a, const void *b)
+/*!
+ * Comparison function for sorting Element structures by value.
+ *
+ * Sorting is performed in descending order of Element.value.
+ *********************************************************************** */
 {
   return ((Element *)b)->value - ((Element *)a)->value;
 }
 
+/* ********************************************************************* */
 int *argsort(double *arr, int size)
+/*!
+ * Return indices that sort an array in descending order.
+ *
+ * The function builds an auxiliary Element array storing values and
+ * original indices, sorts it, and returns the permutation index array.
+ *
+ * \param [in] arr  input array of doubles
+ * \param [in] size number of elements
+ *
+ * \return pointer to newly allocated index array (must be freed)
+ *********************************************************************** */
 {
   int i;
   
@@ -37,7 +111,16 @@ int *argsort(double *arr, int size)
 }
 
 // Free the data of a particluar clump
+/* ********************************************************************* */
 void FreeClumpInfo(Clump *clump)
+/*!
+ * Free dynamically allocated memory inside a Clump structure.
+ *
+ * This includes all cell index arrays, local maxima arrays, and
+ * neighbor-related buffers. The structure pointers are set to NULL.
+ *
+ * \param [in,out] clump pointer to Clump structure
+ *********************************************************************** */
 {
   if (clump->icell != NULL)       free(clump->icell); clump->icell = NULL;
   if (clump->jcell != NULL)       free(clump->jcell); clump->jcell = NULL;
@@ -52,7 +135,14 @@ void FreeClumpInfo(Clump *clump)
 }
 
 // Free Clumps array
+/* ********************************************************************* */
 void FreeClumpsData(Clump *clumps, int nclump)
+/*!
+ * Free an array of Clump structures and all associated memory.
+ *
+ * \param [in,out] clumps pointer to clump array
+ * \param [in]     nclump number of clumps
+ *********************************************************************** */
 {
   int ic;
   for (ic=0; ic<nclump; ic++){
@@ -64,7 +154,25 @@ void FreeClumpsData(Clump *clumps, int nclump)
 }
 
 // Gradient check function
+/* ********************************************************************* */
 Cell GradientCheck(double ***d, Grid *grid, int i, int j, int k)
+/*!
+ * Compute the direction of maximum local gradient in a 3×3×3 stencil.
+ *
+ * The gradient is defined as:
+ *
+ * \f[
+ *   g = \frac{d_{ijk} - d_{i'j'k'}}{\sqrt{\Delta i^2 + \Delta j^2 + \Delta k^2}}
+ * \f]
+ *
+ * The function returns the direction corresponding to the maximum value.
+ *
+ * \param [in] d     scalar field
+ * \param [in] grid  pointer to grid structure
+ * \param [in] i,j,k central cell indices
+ *
+ * \return Cell structure containing direction and gradient value
+ *********************************************************************** */
 {
   int ii, jj, kk, k1, j1, i1;
   
@@ -101,8 +209,21 @@ Cell GradientCheck(double ***d, Grid *grid, int i, int j, int k)
 }
 
 //Large search function
-
+/* ********************************************************************* */
 Cell LargeSearch(double ***d, Grid *grid, int i, int j, int k, int Jump)
+/*!
+ * Search a larger stencil for the maximum scalar contrast.
+ *
+ * The search domain is:
+ *   i ± Jump, j ± Jump, k ± Jump
+ *
+ * \param [in] d     scalar field
+ * \param [in] grid  grid structure
+ * \param [in] i,j,k reference cell
+ * \param [in] Jump  search radius
+ *
+ * \return Cell with relative offset of maximum value location
+ *********************************************************************** */
 { 
   int ibeg = MAX(i-Jump, 0);
   int jbeg = MAX(j-Jump, 0);
@@ -144,7 +265,18 @@ Cell LargeSearch(double ***d, Grid *grid, int i, int j, int k, int Jump)
 }
 
 // check if the pixel if isolated
+/* ********************************************************************* */
 int CheckIsolated(int ***acc, int i, int j, int k)
+/*!
+ * Check whether a cell is isolated from any clump structure.
+ *
+ * A cell is isolated if all neighbors in a 3×3×3 stencil are unassigned.
+ *
+ * \param [in] acc  clump ID field
+ * \param [in] i,j,k cell indices
+ *
+ * \return 1 if isolated, 0 otherwise
+ *********************************************************************** */
 {
   int i1, j1, k1;
   int ii, jj, kk;
@@ -171,7 +303,34 @@ int CheckIsolated(int ***acc, int i, int j, int k)
 
 
 // check if an element exist in an array
+/* ********************************************************************* */
 int In(int b, int *a, int n)
+/*!
+ * Check membership of an integer in an array.
+ *
+ * Performs a linear search over an integer array to determine whether
+ * a given element is present. Returns a boolean-style flag indicating
+ * presence or absence.
+ *
+ * This utility is used throughout the clump/merge routines to avoid
+ * duplicate entries when constructing neighbor lists and adjacency
+ * structures.
+ *
+ * The search is performed sequentially:
+ *
+ * - iterate over all elements of the array
+ * - compare each entry with the target value
+ * - terminate early if a match is found
+ *
+ * \note Complexity is O(n); suitable for small to moderate arrays where
+ *       performance is not a bottleneck.
+ *
+ * \param [in] b  value to search for
+ * \param [in] a  array to scan
+ * \param [in] n  number of elements in array
+ *
+ * \return YES if element is found, NO otherwise
+ *********************************************************************** */
 {
   int i;
   int in = NO;
@@ -184,14 +343,29 @@ int In(int b, int *a, int n)
   return in;
 }
 
-// check if the given pixel is a boundary pixel
-BoundaryStruct CheckBoundary(int ***acc, int i, int j, int k)
+/* ********************************************************************* */
+ClumpBoundary CheckBoundary(int ***acc, int i, int j, int k)
+/*!
+ * Identify whether a cell lies on a boundary between clumps.
+ *
+ * A boundary is defined when at least one neighboring cell belongs to a
+ * different clump ID.
+ *
+ * The routine collects:
+ *   - list of neighboring clump IDs
+ *   - number of cells per neighboring clump
+ *
+ * \param [in] acc clump ID field
+ * \param [in] i,j,k cell indices
+ *
+ * \return ClumpBoundary structure with boundary information
+ *********************************************************************** */
 {
   int i1, j1, k1, ii, jj, kk, m;
   int isboundary = NO;
   int nbound = 0;
   
-  BoundaryStruct info;
+  ClumpBoundary info;
   info.acc_bound = (int *)malloc(nbound*sizeof(int));
   info.n_per_bound = (int *)malloc(nbound*sizeof(int));
   
@@ -227,7 +401,49 @@ BoundaryStruct CheckBoundary(int ***acc, int i, int j, int k)
 }
 
 // Find neighbour of each clump
-void FindNeighbors(Clump *clumps, int nclump, int ***acc, double ***data, Grid *grid)
+/* ********************************************************************* */
+void FindNeighbors(Clump *clumps, int nclump,
+                   int ***acc, double ***data, Grid *grid)
+/*!
+ * Determine clump-to-clump adjacency using boundary interfaces.
+ *
+ * Neighbor relationships are constructed by identifying cells lying on
+ * clump boundaries and probing adjacent regions for different clump IDs.
+ * The resulting interface is used to define candidate neighboring clumps
+ * and associated saddle values of the scalar field.
+ *
+ * For each boundary cell, the routine:
+ * - detects adjacent clump labels across interfaces
+ * - records candidate neighbor clumps
+ * - tracks the maximum scalar value at the interface as a saddle measure
+ * - accumulates geometric information about interface strength
+ *
+ * Multiple interface contributions between the same clump pair are merged,
+ * retaining the maximum saddle value and cumulative interface size.
+ *
+ * Only neighbors with a sufficiently extended shared interface are retained,
+ * ensuring that spurious single-cell contacts are filtered out.
+ *
+ * The final output for each clump is:
+ * - list of neighboring clump IDs
+ * - corresponding saddle values
+ * - interface strength proxy (number of contributing cells)
+ *
+ * \note Boundary detection relies on a helper routine that inspects
+ *       neighboring grid cells for differing clump labels.
+ *
+ * \note The saddle metric is based on the scalar field value at the
+ *       interface cell (typically density or potential).
+ *
+ * \warning Memory is dynamically allocated for neighbor lists and must
+ *          be managed carefully to avoid leaks in large simulations.
+ *
+ * \param [in,out] clumps  clump array updated with neighbor information
+ * \param [in]     nclump  number of clumps
+ * \param [in]     acc     clump ID field
+ * \param [in]     data    scalar field used for saddle evaluation
+ * \param [in]     grid    computational grid structure
+ *********************************************************************** */
 {
   int m, n, p, q;
   int ncell, *icell, *jcell, *kcell;
@@ -235,7 +451,7 @@ void FindNeighbors(Clump *clumps, int nclump, int ***acc, double ***data, Grid *
   double bmax, *saddle_neib, *new_saddle_neib;
   int n_neib, new_n_neib;
   
-  BoundaryStruct bound;
+  ClumpBoundary bound;
   
   for (m=0; m<nclump; m++){
     ncell = clumps[m].ncell;
@@ -247,8 +463,10 @@ void FindNeighbors(Clump *clumps, int nclump, int ***acc, double ***data, Grid *
     n_neib = 0;
     bmax   = -1.e99;
     
-    acc_neib = (int *)malloc(n_neib*sizeof(int)); /* to store all the neighbour acc to this clump*/
-    saddle_neib = (double *)malloc(n_neib*sizeof(double)); /*to store the corresponding maximum saddle value*/
+    /* to store all the neighbour acc to this clump*/
+    acc_neib = (int *)malloc(n_neib*sizeof(int));
+    /*to store the corresponding maximum saddle value*/
+    saddle_neib = (double *)malloc(n_neib*sizeof(double));
     ncell_neib = (int *)malloc(n_neib*sizeof(int));
     
     for (n=0; n<ncell; n++){
@@ -313,8 +531,42 @@ void FindNeighbors(Clump *clumps, int nclump, int ***acc, double ***data, Grid *
   }
 }
 
-// check which of the neighbouring clumps will be merged depending of the peak_fraction and peak_to_saddle ratio
+/* ********************************************************************* */
 MergeStruct *FindClumpsToMerge(Clump *clumps, int nclump, Grid *grid)
+/*!
+ * Construct clump connectivity graph for hierarchical merging.
+ *
+ * Builds an adjacency list defining which clumps should be merged based on
+ * physically motivated connectivity criteria involving peak and saddle
+ * properties of the density field.
+ *
+ * Two clumps are linked if their connecting saddle is sufficiently strong
+ * relative to their peak values, following a dual criterion:
+ *
+ * - weak contrast suppression via peak-to-peak comparison
+ * - saddle strength relative to peak amplitude
+ *
+ * The resulting graph encodes a merging topology where each node represents
+ * a clump and edges represent admissible merging connections.
+ *
+ * Key idea:
+ * clumps are merged if they are not strongly separated in density space,
+ * as quantified by peak contrast and saddle connectivity.
+ *
+ * \note A hash table is used for O(1) lookup of clump indices by ID.
+ *
+ * \note The returned structure contains dynamically allocated adjacency lists
+ *       and must be freed by the caller.
+ *
+ * \warning The graph is asymmetric only in construction; merging assumes
+ *          subsequent DFS extraction of connected components.
+ *
+ * \param [in] clumps   list of detected clumps
+ * \param [in] nclump   number of clumps
+ * \param [in] grid     grid structure
+ *
+ * \return adjacency list (MergeStruct array) defining merge connectivity
+ *********************************************************************** */
 {
   int    i, n, nb;
   int    n_neib;
@@ -381,8 +633,39 @@ MergeStruct *FindClumpsToMerge(Clump *clumps, int nclump, Grid *grid)
   return merge_list;
 }
 
-// Depth First Search (DFS) algorithm
-void DFS(int node, MergeStruct *merge_list, int *visited, GroupInfo *group, HashTable *hashTable, Grid *grid)
+
+/* ********************************************************************* */
+void DFS(int node, MergeStruct *merge_list, int *visited,
+         GroupInfo *group, HashTable *hashTable, Grid *grid)
+/*!
+ * Depth-first traversal of the clump-merge connectivity graph.
+ *
+ * Identifies connected components in the clump interaction network by
+ * recursively visiting all clumps linked through the merge adjacency list.
+ * Each visited node is accumulated into a GroupInfo structure representing
+ * a single merged clump group.
+ *
+ * The traversal operates on a graph where nodes are clumps and edges are
+ * defined by merge relationships (acc_neib). A hash table is used to map
+ * clump IDs to local indices in the merge structure.
+ *
+ * Standard DFS recursion is used:
+ * once a node is visited, all its unvisited neighbors are explored,
+ * ensuring complete recovery of connected components.
+ *
+ * \note The visited array prevents infinite recursion and guarantees that
+ *       each clump is assigned to exactly one group.
+ *
+ * \warning Recursion depth scales with group size; very large connected
+ *          structures may require increased stack limits.
+ *
+ * \param [in]     node        ID of the current clump node
+ * \param [in]     merge_list  adjacency structure of clump connectivity
+ * \param [in,out] visited     marker array for already-visited clumps
+ * \param [in,out] group       current connected component being built
+ * \param [in]     hashTable   maps clump IDs to merge_list indices
+ * \param [in]     grid        grid structure
+ *********************************************************************** */
 {
   int n_neib, i, j;
   int *acc_neib;
@@ -407,8 +690,45 @@ void DFS(int node, MergeStruct *merge_list, int *visited, GroupInfo *group, Hash
   }
 }
 
-// Function to group all the clumps that will be merged to single clump
-GroupOutput GroupNeighbors(MergeStruct *merge_list, int nelements, Grid *grid)
+/* ********************************************************************* */
+GroupOutput GroupNeighbors(MergeStruct *merge_list,
+                           int nelements, Grid *grid)
+/*!
+ * * Identify connected components in the clump-merge graph.
+ *
+ * Constructs groups of mutually connected clumps by performing a depth-first
+ * traversal over the adjacency structure defined in merge_list. Each group
+ * corresponds to a connected component in the clump connectivity graph.
+ *
+ * The procedure operates in three steps:
+ *
+ * 1. Build a hash table mapping clump IDs to array indices for fast lookup.
+ * 2. Traverse all unvisited nodes in the merge graph.
+ * 3. Use DFS to recursively collect all clumps belonging to the same
+ *    connected component.
+ *
+ * Each DFS traversal produces one GroupInfo object containing all clumps
+ * reachable from a seed node. The visited array ensures that each clump
+ * is assigned to exactly one group.
+ *
+ * \note The algorithm extracts connected components in O(N + E) time,
+ *       where N is the number of clumps and E the number of connections.
+ *
+ * \note Memory for group membership lists is dynamically allocated and
+ *       transferred to the output structure.
+ *
+ * \warning The function assumes merge_list represents a consistent graph;
+ *          invalid or missing indices in the hash table will lead to
+ *          undefined behavior.
+ *
+ * \param [in] merge_list  adjacency list of clump connections
+ * \param [in] nelements   number of clump nodes in the graph
+ * \param [in] grid        grid structure (passed for interface consistency)
+ *
+ * \return GroupOutput structure containing:
+ *         - number of connected groups
+ *         - dynamically allocated array of GroupInfo objects
+ *********************************************************************** */
 {
   int node, i, j, index;
   int *visited = (int*)malloc(nelements*sizeof(int));
@@ -452,7 +772,27 @@ GroupOutput GroupNeighbors(MergeStruct *merge_list, int nelements, Grid *grid)
   return info;
 }
 
+/* ********************************************************************* */
 void FreeGroups(GroupInfo *groups, int ngroup)
+/*!
+ * Deallocate memory associated with GroupInfo array.
+ *
+ * Frees dynamically allocated memory for each group's membership list
+ * and then releases the container array itself.
+ *
+ * This routine ensures complete cleanup of the group connectivity
+ * structures produced during clump merging analysis.
+ *
+ * \note Each GroupInfo object contains a dynamically allocated integer
+ *       array storing clump IDs; these are freed individually before
+ *       freeing the parent array.
+ *
+ * \warning The pointer is passed by value; setting it to NULL inside this
+ *          function does not affect the caller's pointer.
+ *
+ * \param [in,out] groups  array of GroupInfo structures
+ * \param [in]     ngroup  number of groups in the array
+ *********************************************************************** */
 {
   int i;
   for (i=0; i<ngroup; i++){
@@ -464,8 +804,50 @@ void FreeGroups(GroupInfo *groups, int ngroup)
 }
 
 // Function to merge all the clumps in a group
-
-Clump *MergeClumpGroups(Clump *clumps, int *nclump1, GroupInfo *groups, int ngroup, double ***rho, Grid *grid)
+/* ********************************************************************* */
+Clump *MergeClumpGroups(Clump *clumps, int *nclump1, GroupInfo *groups,
+                        int ngroup, double ***rho, Grid *grid)
+/*!
+ * Merge clumps belonging to the same group into unified clump.
+ *
+ * Each group represents a connected set of clumps (identified via
+ * accretion-based linking). This routine consolidates their geometrical
+ * and physical information into a single merged clump.
+ *
+ * The merging operation consists of:
+ * - Collecting all cell indices (icell, jcell, kcell) from member clumps
+ * - Combining local density maxima lists (ilocmax, jlocmax, klocmax)
+ * - Tracking the global density maximum across merged members
+ * - Assigning a unique clump ID to each merged structure
+ *
+ * In parallel runs, clumps belonging to different MPI ranks are first
+ * gathered via group membership lists before merging. A global ID offset
+ * ensures uniqueness across processes.
+ *
+ * Only clumps satisfying a minimum cell threshold are retained in the
+ * final list (non-converged or empty structures are discarded).
+ *
+ * Memory from the original clump array is released after merging, and
+ * a new dynamically allocated clump array is returned.
+ *
+ * \note In serial mode, an additional mean density estimate is computed
+ *       using the underlying gas density field.
+ *
+ * \note The function assumes group membership consistency; no overlap
+ *       resolution is performed beyond simple concatenation.
+ *
+ * \warning Extensive use of dynamic reallocation makes this routine
+ *          memory- and performance-sensitive for large clump sets.
+ *
+ * \param [in,out] clumps   Input clump array (freed after merge)
+ * \param [in,out] nclump1  Number of clumps (updated after merge)
+ * \param [in]     groups   Group connectivity information
+ * \param [in]     ngroup   Number of groups
+ * \param [in]     rho      Gas density field (used in serial mode)
+ * \param [in]     grid     Grid structure (geometry and spacing)
+ *
+ * \return Newly allocated array of merged clumps
+ *********************************************************************** */
 {
   int i, j, k, m, n, idx;
   int ncell, nlocmax, nmember;
@@ -598,7 +980,38 @@ Clump *MergeClumpGroups(Clump *clumps, int *nclump1, GroupInfo *groups, int ngro
   return new_clumps;
 }
 
+/* ********************************************************************* */
 void AssignACC(Clump *clumps, int nclump, int ***acc, Grid *grid)
+/*!
+ * Assign clump identifiers to the ACC (accretion/association) grid
+ * based on clump membership.
+ *
+ * This routine maps each cell belonging to a clump onto a 3D integer
+ * field, marking it with the corresponding clump ID. The resulting ACC
+ * array acts as a spatial labeling map for clump membership.
+ *
+ * For every clump, all associated grid cells are updated as:
+ *
+ * \f[
+ *   ACC(\mathbf{x}_i) = ID_{\mathrm{clump}}
+ * \f]
+ *
+ * where each cell index belongs to the clump’s cell list.
+ *
+ * No overlap resolution is performed; it is assumed that clump cell
+ * membership is already uniquely defined or resolved prior to calling
+ * this routine.
+ *
+ * \note This is a direct assignment operation with no averaging or
+ *       weighting.
+ * \note The ACC array is overwritten in-place.
+ * \note Grid structure is not modified.
+ *
+ * \param [in]     clumps array of clump structures
+ * \param [in]     nclump number of clumps
+ * \param [in,out] acc    3D integer field storing clump IDs
+ * \param [in]     grid   computational grid structure
+ *********************************************************************** */
 {
   int ic, n, ncell;
   int *icell, *jcell, *kcell;
@@ -615,7 +1028,18 @@ void AssignACC(Clump *clumps, int nclump, int ***acc, Grid *grid)
   }
 }
 
+/* ********************************************************************* */
 void CopyClumpInfo(Clump *dest, const Clump *src)
+/*!
+ * Perform a deep copy of a Clump structure, including all cell and local
+ * maximum lists.
+ *
+ * \note This is a deep copy; modifications to dest do not affect src.
+ * \note Memory ownership is transferred to the caller for dest.
+ *
+ * \param [out] dest pointer to destination Clump structure
+ * \param [in]  src  pointer to source Clump structure
+ *********************************************************************** */
 {
   dest->id          = src->id;
   dest->acc         = src->acc; 
@@ -650,8 +1074,42 @@ void CopyClumpInfo(Clump *dest, const Clump *src)
   dest->saddle_neib = NULL;
 }
 
-
+/* ********************************************************************* */
 void ReorderClumps(Data *d, Clump *clumps, int nclump)
+/*!
+ * Reorder local density maxima within each clump in descending order of
+ * their associated scalar values.
+ *
+ * Each clump stores a list of local maxima cells (ilocmax, jlocmax,
+ * klocmax) together with a scalar measure (typically density or potential
+ * value). This routine sorts these maxima so that the strongest peak is
+ * stored first.
+ *
+ * For each clump:
+ *
+ * - An index array is generated using argsort() on val_locmax
+ * - Local maxima coordinates and values are reordered accordingly
+ *
+ * Mathematically, the ordering enforces:
+ *
+ * \f[
+ *   v_1 \ge v_2 \ge \dots \ge v_N
+ * \f]
+ *
+ * where \f$v_i = \mathrm{val\_locmax}_i\f$.
+ *
+ * This ensures consistent access to dominant peaks when clumps are later
+ * processed for refinement, sink formation, or substructure analysis.
+ *
+ * Memory is temporarily allocated for reordering and freed after use.
+ *
+ * \note Sorting is performed independently for each clump.
+ * \note No physical quantities are modified, only indexing order.
+ *
+ * \param [in,out] d       pointer to simulation Data structure (unused)
+ * \param [in,out] clumps  array of clump structures
+ * \param [in]     nclump  number of clumps
+ *********************************************************************** */
 {
   int i, j;
   int *idx, *ilocmax, *jlocmax, *klocmax, nlocmax;
@@ -692,15 +1150,143 @@ void ReorderClumps(Data *d, Clump *clumps, int nclump)
 }
 
 
-
+/* ********************************************************************* */
 void CalculateSFRClump(Data *d, Clump *clumps, int index, Grid *grid)
+/*!
+ * Compute the star formation rate (SFR) for a single identified clump
+ * and distribute the resulting stellar mass increment back to the gas
+ * cells belonging to that clump.
+ *
+ * This routine operates on a pre-identified clump structure and evaluates
+ * whether the clump is physically eligible for star formation based on
+ * temperature, density, and minimum resolution criteria. It then computes
+ * global clump properties and applies a turbulence-regulated star
+ * formation model.
+ *
+ * The procedure is as follows:
+ *
+ * 1. Selection of thermodynamically cold cells:
+ *    Only cells satisfying the temperature criterion are included:
+ *
+ * \f[
+ *   T < T_{\mathrm{SFR,thresh}}
+ * \f]
+ *
+ * where the temperature is computed either from the equation of state
+ * or from the isothermal sound speed.
+ *
+ * 2. Computation of bulk clump properties:
+ *    - Total mass:
+ *
+ * \f[
+ *   M = \sum_i \rho_i \Delta V_i
+ * \f]
+ *
+ *    - Center-of-mass velocity:
+ *
+ * \f[
+ *   \mathbf{v}_{\mathrm{cm}} = \frac{1}{M} \sum_i m_i \mathbf{v}_i
+ * \f]
+ *
+ *    - Mean density:
+ *
+ * \f[
+ *   \langle \rho \rangle = \frac{M}{V}
+ * \f]
+ *
+ *    - Mass-weighted sound speed and velocity dispersion are computed
+ *      to estimate turbulent support.
+ *
+ * 3. Gravitational binding and virial parameter:
+ *
+ * The gravitational binding energy is estimated using the local potential
+ * maximum as reference:
+ *
+ * \f[
+ *   E_{\mathrm{grav}} = \sum_i G m_i (\Phi_i - \Phi_{\max})
+ * \f]
+ *
+ * The virial parameter is then:
+ *
+ * \f[
+ *   \alpha_{\mathrm{vir}} = \frac{2 E_{\mathrm{kin}}}{|E_{\mathrm{grav}}|}
+ * \f]
+ *
+ * 4. Turbulence characterization:
+ *
+ * The Mach number is computed from the velocity dispersion and sound speed:
+ *
+ * \f[
+ *   \mathcal{M} = \frac{\sigma_v}{c_s}
+ * \f]
+ *
+ * In MHD runs, magnetic pressure contributes via an effective plasma-beta
+ * correction factor.
+ *
+ * 5. Star formation model:
+ *
+ * A turbulence-regulated star formation efficiency per free-fall time is
+ * computed using a log-normal density PDF model:
+ *
+ * \f[
+ *   SFR_{\mathrm{ff}} = \frac{\epsilon_{\mathrm{SFR}}}{2 \phi_t}
+ *   \exp\left(\frac{3 \sigma_s^2}{8}\right)
+ *   \left[1 + \mathrm{erf}\left(\frac{\sigma_s^2 - s_{\mathrm{crit}}}
+ *   {\sqrt{2\sigma_s^2}}\right)\right]
+ * \f]
+ *
+ * where:
+ * - \f$\sigma_s\f$ is the logarithmic density dispersion,
+ * - \f$s_{\mathrm{crit}}\f$ is the critical overdensity threshold.
+ *
+ * The free-fall time is:
+ *
+ * \f[
+ *   t_{\mathrm{ff}} = \sqrt{\frac{3\pi}{32 G \langle \rho \rangle}}
+ * \f]
+ *
+ * giving the total star formation rate:
+ *
+ * \f[
+ *   SFR = \frac{SFR_{\mathrm{ff}} \, M}{t_{\mathrm{ff}}}
+ * \f]
+ *
+ * 6. Mass deposition:
+ *
+ * The newly formed stellar mass over the timestep is distributed back
+ * to the clump cells proportionally to \f$\sqrt{\rho_i}\f$:
+ *
+ * \f[
+ *   \Delta M_i \propto \frac{\sqrt{\rho_i}}{\sum_j \sqrt{\rho_j}} \, \Delta M_*
+ * \f]
+ *
+ * ensuring that denser regions contribute more strongly to star formation.
+ *
+ * If the clump contains fewer than the minimum required number of cells,
+ * the SFR is set to zero and the routine exits early.
+ *
+ * \note Magnetic fields, if enabled, modify the effective compressibility
+ *       through the plasma beta factor.
+ *
+ * \note This routine assumes that clumps have already been identified and
+ *       that cell membership lists (icell, jcell, kcell) are valid.
+ *
+ * \param [in]     d      pointer to simulation Data structure
+ * \param [in,out] clumps array of clump structures
+ * \param [in]     index  index of the clump to process
+ * \param [in]     grid   pointer to computational Grid structure
+ *
+ * \return This function does not return a value; results are stored in
+ *         clumps[index] and d->deltaM.
+ *********************************************************************** */
 {
   int ncell, n;
   int *icell, *jcell, *kcell;
   int i, j, k;
 
   int this_id, tot_cell;
-  double mass, vxcm, vycm, vzcm, vol, cs_rms, max_gpot, sqrt_rho, mean_dens, temp, prs_mag, prs_therm, beta, mean_beta, rms_beta; 
+  double mass, vxcm, vycm, vzcm, vol, cs_rms, max_gpot, sqrt_rho;
+  double mean_dens, temp, prs_mag, prs_therm, beta, mean_beta, rms_beta;
   double m, egrav, sigmavx, sigmavy, sigmavz;
   double sigmav, ekin, alpha, Mach, s_crit, sigma_s, SFRff, tff0, SFR, tot_mass;
   
@@ -880,8 +1466,203 @@ void CalculateSFRClump(Data *d, Clump *clumps, int index, Grid *grid)
 }
 
 
-
+/* ********************************************************************* */
 void CalculateSFR(Data *d, Clump *clumps, int nclump, Grid *grid)
+/*!
+ * Compute the star formation rate (SFR) for all identified clumps in the
+ * simulation and distribute the corresponding stellar mass increment back
+ * to the gas field.
+ *
+ * This is the top-level driver routine of the clump-based star formation
+ * model. It orchestrates both local (non-shared) and distributed (MPI-
+ * shared) clump calculations and ensures global consistency of clump
+ * properties across parallel domains.
+ *
+ * The workflow is divided into two main phases:
+ *
+ * -----------------------------------------------------------------------
+ * 1. Initialization and local clump processing
+ * -----------------------------------------------------------------------
+ *
+ * The gas-to-star mass increment array is first reset:
+ *
+ * \f[
+ *   \Delta M(\mathbf{x}) = 0
+ * \f]
+ *
+ * Each non-shared clump is then processed independently using:
+ *
+ *   CalculateSFRClump()
+ *
+ * which evaluates the turbulence-regulated star formation model locally.
+ *
+ * -----------------------------------------------------------------------
+ * 2. MPI parallel treatment of shared clumps (if enabled)
+ * -----------------------------------------------------------------------
+ *
+ * In parallel runs, clumps may span multiple MPI domains. In this case:
+ *
+ * - A global synchronization barrier ensures consistent state across ranks.
+ * - A hash table is constructed to map clump IDs to local indices.
+ * - A global list of unique shared clump IDs is assembled.
+ *
+ * For each shared clump:
+ *
+ * -----------------------------------------------------------------------
+ * 2a. Local accumulation on each MPI rank
+ * -----------------------------------------------------------------------
+ *
+ * Each process computes partial contributions for the cells it owns:
+ *
+ * \f[
+ *   M_{\mathrm{local}} = \sum_i \rho_i \Delta V_i
+ * \f]
+ *
+ * \f[
+ *   \mathbf{v}_{\mathrm{cm,local}} = \sum_i m_i \mathbf{v}_i
+ * \f]
+ *
+ * \f[
+ *   E_{\mathrm{grav,local}} = \sum_i G m_i (\Phi_i - \Phi_{\max})
+ * \f]
+ *
+ * Only thermodynamically eligible (cold) gas cells are included.
+ *
+ * -----------------------------------------------------------------------
+ * 2b. Global reduction
+ * -----------------------------------------------------------------------
+ *
+ * All partial quantities are combined using MPI collective operations:
+ *
+ * - SUM reductions for mass, volume, velocities, turbulence terms
+ * - MAX reduction for gravitational potential maximum
+ *
+ * ensuring globally consistent clump properties:
+ *
+ * \f[
+ *   Q = \sum_{\mathrm{ranks}} Q_{\mathrm{local}}
+ * \f]
+ *
+ * -----------------------------------------------------------------------
+ * 2c. Derived physical quantities
+ * -----------------------------------------------------------------------
+ *
+ * From the reduced quantities, the following are computed:
+ *
+ * - Mean density:
+ *
+ * \f[
+ *   \langle \rho \rangle = \frac{M}{V}
+ * \f]
+ *
+ * - Velocity dispersion:
+ *
+ * \f[
+ *   \sigma_v = \sqrt{\sigma_{v_x}^2 + \sigma_{v_y}^2 + \sigma_{v_z}^2}
+ * \f]
+ *
+ * - Virial parameter:
+ *
+ * \f[
+ *   \alpha_{\mathrm{vir}} = \frac{2E_{\mathrm{kin}}}{|E_{\mathrm{grav}}|}
+ * \f]
+ *
+ * - Mach number:
+ *
+ * \f[
+ *   \mathcal{M} = \frac{\sigma_v}{c_s}
+ * \f]
+ *
+ * Magnetic effects (if enabled) enter via an effective plasma-beta
+ * correction factor modifying the turbulent density PDF width.
+ *
+ * -----------------------------------------------------------------------
+ * 2d. Star formation model
+ * -----------------------------------------------------------------------
+ *
+ * The star formation efficiency per free-fall time is computed using a
+ * turbulence-regulated log-normal density PDF:
+ *
+ * \f[
+ *   SFR_{\mathrm{ff}} =
+ *   \frac{\epsilon_{\mathrm{SFR}}}{2\phi_t}
+ *   \exp\left(\frac{3\sigma_s^2}{8}\right)
+ *   \left[
+ *   1 + \mathrm{erf}\left(
+ *   \frac{\sigma_s^2 - s_{\mathrm{crit}}}{\sqrt{2\sigma_s^2}}
+ *   \right)
+ *   \right]
+ * \f]
+ *
+ * where \f$\sigma_s\f$ depends on Mach number and (optionally) magnetic
+ * support, and \f$s_{\mathrm{crit}}\f$ depends on virial parameter and
+ * turbulence driving.
+ *
+ * The free-fall time is:
+ *
+ * \f[
+ *   t_{\mathrm{ff}} =
+ *   \sqrt{\frac{3\pi}{32 G \langle \rho \rangle}}
+ * \f]
+ *
+ * leading to the total star formation rate:
+ *
+ * \f[
+ *   SFR = \frac{SFR_{\mathrm{ff}} M}{t_{\mathrm{ff}}}
+ * \f]
+ *
+ * -----------------------------------------------------------------------
+ * 2e. Mass deposition
+ * -----------------------------------------------------------------------
+ *
+ * The newly formed stellar mass over the timestep is:
+ *
+ * \f[
+ *   \Delta M_* = SFR \cdot \Delta t
+ * \f]
+ *
+ * This mass is distributed back into gas cells of the clump using a
+ * density-weighted prescription:
+ *
+ * \f[
+ *   \Delta M_i \propto \frac{\sqrt{\rho_i}}{\sum_j \sqrt{\rho_j}} \Delta M_*
+ * \f]
+ *
+ * ensuring preferential star formation in dense regions.
+ *
+ * For each clump, the following quantities are stored:
+ *
+ * - SFR (star formation rate)
+ * - virial parameter \f$\alpha_{\mathrm{vir}}\f$
+ * - velocity dispersion \f$\sigma_v\f$
+ * - Mach number \f$\mathcal{M}\f$
+ *
+ * and the gas field update array:
+ *
+ * \f[
+ *   \Delta M(\mathbf{x})
+ * \f]
+ *
+ * is updated accordingly.
+ *
+ * \note This routine distinguishes between local and shared clumps to
+ *       avoid redundant MPI communication.
+ *
+ * \note The algorithm assumes clump membership lists are already valid
+ *       and consistent across MPI ranks.
+ *
+ * \attention This routine can become communication-intensive for large
+ *            numbers of shared clumps in highly decomposed domains.
+ *
+ * \param [in,out] d       pointer to simulation Data structure
+ * \param [in,out] clumps  array of clump structures
+ * \param [in]     nclump  number of clumps in the domain
+ * \param [in]     grid    pointer to computational Grid structure
+ *
+ * \return This function does not return a value; results are stored in
+ *         clumps[] and d->deltaM.
+ *
+ *********************************************************************** */
 {
   int ic, ic1, ic2, cid, idx, n;
   
@@ -1163,7 +1944,32 @@ void CalculateSFR(Data *d, Clump *clumps, int nclump, Grid *grid)
 
 #ifdef PARALLEL
 
+/* ********************************************************************* */
 int InStruct(int a, MergeType *clumps, int nclump)
+/*!
+ * Check existence of a clump identifier in a MergeType array.
+ *
+ * Performs a linear search over an array of MergeType structures to
+ * determine whether a given clump ID is present. The comparison is made
+ * against the `acc` field of each structure.
+ *
+ * This utility is primarily used during graph construction and merging
+ * operations to avoid duplicate insertion of clump identifiers.
+ *
+ * The algorithm is a simple sequential scan:
+ * - iterate over all MergeType entries
+ * - compare target value with clumps[i].acc
+ * - return immediately upon match
+ *
+ * \note Complexity is O(n); suitable for small lists typically encountered
+ *       in local merge neighborhoods.
+ *
+ * \param [in] a        clump identifier to search for
+ * \param [in] clumps   array of MergeType structures
+ * \param [in] nclump   number of elements in the array
+ *
+ * \return 1 if the identifier exists, 0 otherwise
+ *********************************************************************** */
 {
   int i;  
   for (i=0; i<nclump; i++){
@@ -1174,7 +1980,40 @@ int InStruct(int a, MergeType *clumps, int nclump)
   return 0;
 }
 
+/* ********************************************************************* */
 void RedefineACC(Clump *clumps, int nclump, int ***acc, Grid *grid)
+/*!
+ * Reassign global clump identifiers in a parallel-safe ordering.
+ *
+ * Updates clump IDs (`acc`) so that each clump receives a unique global
+ * identifier consistent across MPI ranks. The numbering is constructed
+ * using a rank-based offset computed from a global reduction of local
+ * clump counts.
+ *
+ * After computing the offset, each clump is assigned a sequential global
+ * ID, which is:
+ *
+ * - written back into the clump structure
+ * - propagated to all grid cells belonging to the clump
+ *
+ * This ensures consistency between:
+ * - clump metadata (Clump.acc)
+ * - spatial clump label field (acc[i][j][k])
+ *
+ * \note MPI_Allgather is used to collect the number of clumps on all
+ *       processes, enabling deterministic global indexing.
+ *
+ * \note The final IDs are contiguous across ranks and depend on rank
+ *       ordering in the communicator.
+ *
+ * \warning This routine overwrites previous clump IDs and must be called
+ *          after final clump construction/merging is complete.
+ *
+ * \param [in,out] clumps  clump array with IDs updated in-place
+ * \param [in]     nclump  number of local clumps
+ * \param [in,out] acc     3D clump label field updated with new IDs
+ * \param [in]     grid    grid structure (geometry context)
+ *********************************************************************** */
 {
   int i, m, n;
   int offset, count;
@@ -1227,7 +2066,41 @@ MPI_Datatype ClumpMergeType()
   return MPI_CLUMP;
 }
 
-Clump *MergeSharedClumps(Clump *clumps, int *nclump1, int ***acc, double ***rho, Grid *grid)
+/* ********************************************************************* */
+Clump *MergeSharedClumps(Clump *clumps, int *nclump1,
+                         int ***acc, double ***rho, Grid *grid)
+/*!
+ * Merge clumps that are shared across MPI domains by detecting
+ * connectivity through domain boundaries and constructing global
+ * connected components.
+ *
+ * The routine performs the following steps:
+ * - Detect inter-process clump connections using boundary acc values.
+ * - Build a distributed adjacency graph of shared clumps.
+ * - Gather and merge adjacency information across MPI ranks.
+ * - Identify connected clump groups using graph traversal (DFS).
+ * - Merge clump members within each group into a single clump,
+ *   combining geometry, maxima, and averaged density.
+ * - Remove duplicated clumps that have been absorbed into merged groups.
+ *
+ * Shared clumps are assigned the minimum clump ID among group members,
+ * while non-shared clumps are preserved if not involved in any merge.
+ *
+ * MPI communication is used extensively to ensure consistent global
+ * grouping and reduction of physical quantities (e.g. total mass proxy
+ * via density sum).
+ *
+ * Final output replaces the original clump list with a globally
+ * consistent merged set and updates the clump count.
+ *
+ * \param [in,out] clumps  input clump list, replaced by merged output
+ * \param [in,out] nclump1 number of clumps (updated)
+ * \param [in]     acc     clump ID field on grid
+ * \param [in]     rho     density field
+ * \param [in]     grid    grid structure
+ *
+ * \return newly allocated merged clump array
+ *********************************************************************** */
 {
   
   int i, j, k, m;
@@ -1635,8 +2508,30 @@ Clump *MergeSharedClumps(Clump *clumps, int *nclump1, int ***acc, double ***rho,
   return new_clumps;
 }
 
-
-int *GatherSharedClumpsID(Clump *clumps, int nclump, int *nshared1, Grid *grid)
+/* ********************************************************************* */
+int *GatherSharedClumpsID(Clump *clumps, int nclump,
+                          int *nshared1, Grid *grid)
+/*!
+ * Collects globally unique IDs of clumps marked as shared across all MPI
+ * ranks.
+ *
+ * Each process first extracts the IDs of locally marked shared clumps.
+ * These lists are then gathered across all ranks using MPI_Allgatherv.
+ *
+ * The global ID list is sorted and filtered to remove duplicates,
+ * producing a unique set of shared clump identifiers consistent across
+ * the domain decomposition.
+ *
+ * The function returns a dynamically allocated array containing the
+ * globally unique shared clump IDs and updates the output count.
+ *
+ * \param [in]  clumps    local clump array
+ * \param [in]  nclump    number of local clumps
+ * \param [out] nshared1  number of globally unique shared clumps
+ * \param [in]  grid      grid structure
+ *
+ * \return array of unique shared clump IDs (caller must free)
+ *********************************************************************** */
 {
   int n;
   int nshared = 0;
@@ -1666,7 +2561,9 @@ int *GatherSharedClumpsID(Clump *clumps, int nclump, int *nshared1, Grid *grid)
   
   
   int *shared_id_glob = ARRAY_1D(gsize,int);
-  MPI_Allgatherv(shared_id,nshared,MPI_INT,shared_id_glob,recv_counts,displ,MPI_INT,MPI_COMM_WORLD);
+  MPI_Allgatherv(shared_id, nshared, MPI_INT,
+                 shared_id_glob, recv_counts,
+                 displ, MPI_INT, MPI_COMM_WORLD);
   
   qsort(shared_id_glob,gsize,sizeof(int),compare);
 

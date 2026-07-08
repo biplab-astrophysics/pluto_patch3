@@ -1,31 +1,76 @@
 /* ///////////////////////////////////////////////////////////////////// */
 /*!
- \file
- \brief Advance the sink particles using subcycle.
-        Leap-Frog integrator is used.
-
- \authors  A. Mandal (amandal@aip.de)
- 
- \date    Apr 15, 2025
-*/
+ * \brief Advance sink particles using a (subcycled) Kick-Drift-Kick
+ *        leap-frog integrator and handle all associated sink–gas,
+ *        sink–sink, and external-force couplings.
+ *
+ * This file contains the main sink particle evolution routine of PLUTO.
+ * It performs time integration of sink particle trajectories using a
+ * second-order Leap-Frog scheme (KDK formulation), optionally combined
+ * with subcycling to ensure accuracy in highly dynamical gravitational
+ * environments.
+ *
+ * The particle update includes:
+ *
+ *  - Sink–sink (N-body) gravitational interactions
+ *  - Gas–sink gravitational coupling
+ *  - External body forces (central or user-defined potentials/fields)
+ *  - Sink creation, accretion, merging, and outflow (if enabled)
+ *  - Optional self-gravity updates via Poisson solve after mass changes
+ *
+ * The integration is performed in Cartesian coordinates regardless of
+ * the native simulation geometry. For curvilinear geometries, particle
+ * positions and velocities are transformed into Cartesian space before
+ * force evaluation and integration, and then transformed back to the
+ * chosen coordinate system. This approach ensures a consistent and
+ * geometrically simple formulation of the equations of motion.
+ *
+ * In subcycling mode, the particle system is advanced using multiple
+ * internal timesteps determined dynamically from gravitational and
+ * velocity constraints:
+ *
+ * \f[
+ *   \Delta t_{\mathrm{sub}} = \min \left(
+ *     \sqrt{\frac{r_{\min}}{a_{\max}}},\;
+ *     \frac{\Delta x_{\min}}{v_{\max}}
+ *   \right)
+ * \f]
+ *
+ * where \f$r_{\min}\f$ is the minimum particle separation, \f$a_{\max}\f$
+ * is the maximum acceleration, and \f$\Delta x_{\min}\f$ is the local
+ * resolution scale.
+ *
+ * The routine also ensures MPI consistency by exchanging particle data
+ * across domain boundaries and reducing timestep constraints globally.
+ *
+ * After each full update, particle cell indices are recomputed and
+ * optional sink operations (creation, accretion, merging, and outflow)
+ * are applied. If required, the gravitational potential is recomputed
+ * to reflect updated mass distributions.
+ *
+ * Finally, a particle timestep constraint based on local velocity and
+ * grid spacing is computed and stored in the particle time-step structure.
+ *
+ * \authors  A. Mandal (amandal@aip.de)
+ *
+ * \date    Apr 15, 2025
+ *
+ * \note Subcycling can be disabled, in which case a single Leap-Frog
+ *       step is performed per hydro timestep.
+ *
+ * \note All force evaluations are performed in Cartesian coordinates
+ *       for consistency and simplicity.
+ *
+ * \attention This is the central driver routine for sink particle
+ *            evolution and is computationally expensive due to repeated
+ *            global particle loops and force evaluations.
+ */
 /* ///////////////////////////////////////////////////////////////////// */
 #include "pluto.h"
 
 /* ********************************************************************* */
 void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
 /*!
- * Update the sink particles orbit using a variable timestep Leap-frog
- * integrator using Kick-drift-kick (KDK) scheme.
- *
- * NOTE: Irrespective of the chosen geometry, the integration is done in
- * Cartesian geometry. For non-Cartesian geometry, velocity and position
- * are first transformed into Cartesian system. The forces are also
- * computed in Cartesian system. After the completion of the integration
- * the positions and velocities of each particle are transformed back to
- * the chosen geometry. This is done due to the simplicity equation of 
- * the equation of motion as well as the components of forces in the
- * Cartesian coordinate system.
- *
  * \param [in]   d      Pointer to PLUTO data structure.
  * \param [in]   dt     Time step dt.
  * \param [in]   grid   Pointer to the PLUTO grid structure.
@@ -42,10 +87,22 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
   int           uniform;
   double        xp[3], vp[3];
   int           ip, jp, kp;
+  static int    first_call = 1;
   
 #if SHOW_TIMING
   clock_t clock_beg = clock();
 #endif
+
+  if (first_call){
+    PARTICLES_LOOP(curNode,d->PHead){
+      p = &(curNode->p);
+      Particles_LocateCell(p->coord,p->cell,grid);
+
+      TO_CART_COORD(p->coord[0], p->coord[1], p->coord[2],
+                    p->coord_cart[0], p->coord_cart[1], p->coord_cart[2]);
+    }
+    first_call = 0;
+  }
 
   uniform = 1;
   DIM_LOOP(dir){
@@ -70,28 +127,21 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
         p = &(curNode->p);
         DIM_LOOP(dir){
           p->acc_old[dir] = p->acc[dir];
-          p->acc[dir] = 0.0;
+          p->acc[dir]     = 0.0;
+          p->acc_ind[dir] = 0.0;
         }
       }
-        
-      #if (ACTIVE_SINK)
-        #if (NBODY_FORCE)
-          CalculateNBodyAcceleration(d, grid);
-        #endif
-      
-        #if (GAS_TO_SINK_FORCE)
-          CalculateGasToSinkAcceleration(d, grid, w);
-        #endif
-      
-        #if (SINK_BODY_FORCE)
-          CalculateCentralAcceleration(d, grid);
-        #endif
+
+      SinkAddDirectForces(d, grid, w);
+
+      #if INDIRECT_TERMS
+        AddIndirectForcesOnSink(d, grid);
       #endif
-    
+
       dt_sub = SinkGetSubcycleDt(d,grid);
     
       if (t_sub + dt_sub >= dt){
-        dt_sub = g_dt - t_sub;
+        dt_sub = dt - t_sub;
         stop_subcycle = YES;
       }
 
@@ -124,7 +174,7 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
           DIM_LOOP(dir){
             // kick 
             p->speed_old[dir] = p->speed[dir];
-            vp[dir]          += dt_sub*p->acc[dir]/2.0;
+            vp[dir]          += dt_sub*(p->acc[dir] + p->acc_ind[dir])/2.0;
             p->speed[dir]     = vp[dir];
           
             // drift 
@@ -147,22 +197,15 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
         p = &(curNode->p);
         DIM_LOOP(dir){
           p->acc_old[dir] = p->acc[dir];
-          p->acc[dir] = 0.0;
+          p->acc[dir]     = 0.0;
+          p->acc_ind[dir] = 0.0;
         }
       }
     
-      #if (ACTIVE_SINK)
-        #if (NBODY_FORCE)
-          CalculateNBodyAcceleration(d, grid);
-        #endif
-      
-        #if (GAS_TO_SINK_FORCE)
-          CalculateGasToSinkAcceleration(d, grid, w);
-        #endif
-      
-        #if (SINK_BODY_FORCE)
-          CalculateCentralAcceleration(d, grid);
-        #endif
+      SinkAddDirectForces(d, grid, w);
+
+      #if INDIRECT_TERMS
+        AddIndirectForcesOnSink(d, grid);
       #endif
 
       // second stage of the leapfrog integrator 
@@ -181,7 +224,7 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
           DIM_LOOP(dir){
             // kick 
             p->speed_old[dir] = vp[dir] = p->speed[dir];
-            vp[dir] += dt_sub*p->acc[dir]/2.0;
+            vp[dir] += dt_sub*(p->acc[dir] + p->acc_ind[dir])/2.0;
             p->speed_cart[dir] = vp[dir];
           }
           // Now transform back the velocity
@@ -198,32 +241,29 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
     
     print("         Number of subcycle: %d\n",ncycle);
     if (prank==0) printf("         Number of subcycle: %d\n",ncycle);
+
+
+
   #else // if subcycle is not enabled
     
+
+
+
+
     PARTICLES_LOOP(curNode,d->PHead){
       p = &(curNode->p);
       DIM_LOOP(dir){
         p->acc_old[dir] = p->acc[dir];
-        p->acc[dir] = 0.0;
+        p->acc[dir]     = 0.0;
+        p->acc_ind[dir] = 0.0;
       }
     }
-  
-      
-    #if (ACTIVE_SINK)
-      #if (NBODY_FORCE)
-        CalculateNBodyAcceleration(d, grid);
-      #endif
-      
-      #if (GAS_TO_SINK_FORCE)
-        CalculateGasToSinkAcceleration(d, grid, w);
-      #endif
-      
-      #if (SINK_BODY_FORCE)
-        CalculateCentralAcceleration(d, grid);
-      #endif
 
+    SinkAddDirectForces(d, grid, w);
+
+    #if INDIRECT_TERMS
+      AddIndirectForcesOnSink(d, grid);
     #endif
-    
     
     // first stage of the leapfrog integrator 
     curNode = d->PHead;
@@ -254,7 +294,7 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
         DIM_LOOP(dir){
           // kick 
           p->speed_old[dir] = p->speed[dir];
-          vp[dir]          += dt*p->acc[dir]/2.0;
+          vp[dir]          += dt*(p->acc[dir] + p->acc_ind[dir])/2.0;
           p->speed[dir]     = vp[dir];
           
           // drift 
@@ -284,19 +324,11 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
         p->acc[dir] = 0.0;
       }
     }
-    
-    #if (ACTIVE_SINK)
-      #if (NBODY_FORCE)
-        CalculateNBodyAcceleration(d, grid);
-      #endif
-  
-      #if (GAS_TO_SINK_FORCE)
-        CalculateGasToSinkAcceleration(d, grid, w);
-      #endif
-      
-      #if (SINK_BODY_FORCE)
-        CalculateCentralAcceleration(d, grid);
-      #endif
+
+    SinkAddDirectForces(d, grid, w);
+
+    #if INDIRECT_TERMS
+      AddIndirectForcesOnSink(d, grid);
     #endif
 
     // second stage of the leapfrog integrator 
@@ -314,7 +346,7 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
         DIM_LOOP(dir){
           // kick 
           p->speed_old[dir]  = vp[dir] = p->speed[dir];
-          vp[dir]           += dt*p->acc[dir]/2.0;
+          vp[dir]           += dt*(p->acc[dir] + p->acc_ind[dir])/2.0;
           p->speed_cart[dir] = vp[dir];
         }
 
@@ -337,46 +369,50 @@ void Particles_Sink_Update(Data *d, timeStep *Dts, double dt, Grid *grid)
   }
 
   // Now create sink and add gas to the sinks
-  #if ACTIVE_SINK
-    #if SINK_TYPE == STAR
-      #if SINK_CREATE
-        #if GEOMETRY != CARTESIAN
-          #error SinkCreate() only works in Cartesian geometry currently.
-        #endif
-        SinkCreate(d,grid);
+  #if SINK_TYPE == STAR
+    #if SINK_CREATE
+      #if GEOMETRY != CARTESIAN
+        #error SinkCreate() only works in Cartesian geometry currently.
       #endif
-      
-      #if SINK_ACCRETION
-        #if GEOMETRY != CARTESIAN
-          #error SinkAccrete() only works in Cartesian geometry currently.
-        #endif      
-        if (uniform){
-          SinkAccrete(d, grid);
-        }else{
-          SinkAccrete(d, grid);
-        }
+      SinkCreate(d,grid);
+    #endif
+
+    #if SINK_ACCRETION
+      #if GEOMETRY != CARTESIAN
+        #error SinkAccrete() only works in Cartesian geometry currently.
       #endif
-    #elif SINK_TYPE == CLUSTER
-      if (g_time >= g_sinkFormStartTime){
-        ClusterCreateAddGas(d, grid);
+      if (uniform){
+        SinkAccrete(d, grid);
+      }else{
+        SinkAccrete(d, grid);
       }
-      
     #endif
-  
-    // if sink merging is needed 
-    #if ((SINK_TYPE == STAR) && (SINK_MERGING == YES))
-      SinkMerge(d, grid);
-    #endif
-    
-    #if (SINK_OUTFLOW)
-      SinkOutflow(d, grid);
-    #endif
+  #elif SINK_TYPE == CLUSTER
+    if (g_time >= g_sinkFormStartTime){
+      ClusterCreateAddGas(d, grid);
+    }
+
+  #endif
+
+  // if sink merging is needed
+  #if ((SINK_TYPE == STAR) && (SINK_MERGING == YES))
+    SinkMerge(d, grid);
+  #endif
+
+  #if (SINK_OUTFLOW)
+    SinkOutflow(d, Dts, grid);
   #endif
   
   // If sink to gas force is enabled calculate
   // the sink to gas acceleration.
-  #if (ACTIVE_SINK && SINK_TO_GAS_FORCE)
+  #if (SINK_TO_GAS_FORCE)
   CalculateSinkToGasAcceleration(d, grid);
+  #endif
+
+  // If sink to gas indirect term is activated, 
+  // calculate the acceleration, after the final coordinate update
+  #if INDIRECT_TERMS && INDIRECT_SINK_TO_GAS
+  CalculateSinkIndirectTerm(d, grid);
   #endif
 
   // Global number of particles

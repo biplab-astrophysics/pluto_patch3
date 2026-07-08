@@ -264,6 +264,11 @@ void PlutoError (int, char *);
  void VectorPotentialUpdate (const Data *d, const void *vp, 
                              const Sweep *sweep, const Grid *grid);
 #endif
+ void   ResetArray(void*, int, size_t);
+
+#define ResetArray1D(arr, nx, type)         ResetArray((void *) arr, nx, sizeof(type))
+#define ResetArray2D(arr, nx, ny, type)     ResetArray((void *) arr[0], nx*ny, sizeof(type))
+#define ResetArray3D(arr, nx, ny, nz, type) ResetArray((void *) arr[0][0], nx*ny*nz, sizeof(type));
 
 /* --------------- EOS ------------------------- */
 
@@ -272,3 +277,9 @@ void   Entropy     (double **, double *, int, int);
 void   SoundSpeed2 (const State *, int, int, int, Grid *);
 double GetGamma(double); /* For polytropic EOS */
 
+/* ------------------------------------------------------
+         functions in indirect_terms.c
+   ------------------------------------------------------ */
+void   CalculateGasIndirectTerm(Data *, Grid *);
+void   CalculateSinkIndirectTerm(Data *, Grid *);
+void   CalculateSinkSelfIndirect(Data *, Grid *);

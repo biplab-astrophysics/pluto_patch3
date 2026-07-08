@@ -1,6 +1,9 @@
 #include "pluto.h"
 
+/* *************************************************************** */
 void FillGhostNU(double ***u, MGGrid *grid)
+/*!
+ ***************************************************************** */
 {
   int i, j, k;
 
@@ -211,8 +214,11 @@ void FillGhostNU(double ***u, MGGrid *grid)
 
 }
 
-
-void RestrictionNU(double ***uc, double ***uf, MGGrid *gridc, MGGrid *gridf)
+/* *************************************************************** */
+void RestrictionNU(double ***uc, double ***uf,
+                   MGGrid *gridc, MGGrid *gridf)
+/*!
+ ***************************************************************** */
 {
   int i, j, k;
   int fi, fj, fk;
@@ -232,11 +238,7 @@ void RestrictionNU(double ***uc, double ***uf, MGGrid *gridc, MGGrid *gridf)
   double *zc = gridc->x[KDIR], *zf = gridf->x[KDIR];
   
   #ifdef PARALLEL
-    MPI_Comm comm = gridf->comm;
-    int *l_nbr    = gridf->l_nbr;
-    int *r_nbr    = gridf->r_nbr;
-  
-    BoundaryExchange3D(gridf, l_nbr, r_nbr , MPI_DOUBLE, (char *) uf[0][0], comm);
+  BExchange3D((char *) uf[0][0], MPI_DOUBLE, gridf);
   #endif
   
   FillGhostNU(uc, gridc);
@@ -275,7 +277,11 @@ void RestrictionNU(double ***uc, double ***uf, MGGrid *gridc, MGGrid *gridf)
   }
 }
 
-void ProlongationNU(double ***uf, double ***uc, MGGrid *gridf, MGGrid *gridc)
+/* *************************************************************** */
+void ProlongationNU(double ***uf, double ***uc,
+                    MGGrid *gridf, MGGrid *gridc)
+/*!
+ ***************************************************************** */
 {
   int i, j, k;
   int ci, cj, ck;
@@ -296,11 +302,7 @@ void ProlongationNU(double ***uf, double ***uc, MGGrid *gridf, MGGrid *gridc)
   double *zc = gridc->x[KDIR], *zf = gridf->x[KDIR];
   
   #ifdef PARALLEL
-    MPI_Comm comm = gridc->comm;
-    int *l_nbr    = gridc->l_nbr;
-    int *r_nbr    = gridc->r_nbr;
-  
-    BoundaryExchange3D(gridc, l_nbr, r_nbr , MPI_DOUBLE, (char *) uc[0][0], comm);  
+  BExchange3D((char *) uc[0][0], MPI_DOUBLE, gridc);
   #endif
   
   FillGhostNU(uc, gridc);
@@ -350,7 +352,12 @@ void ProlongationNU(double ***uf, double ***uc, MGGrid *gridf, MGGrid *gridc)
   } // end of k loop
 }
 
-void CalculateResidualNU(double ***u, double ***S, double sT, double ***defect, MGGrid *grid, double src_coeff)
+/* *************************************************************** */
+void CalculateResidualNU(double ***u, double ***S,
+                         double sT, double ***defect,
+                         MGGrid *grid, double src_coeff)
+/*!
+ ***************************************************************** */
 {
   int i, j, k;
   double delx, dely, delz;
@@ -363,11 +370,7 @@ void CalculateResidualNU(double ***u, double ***S, double sT, double ***defect, 
   int *end = grid->lend;
   
   #ifdef PARALLEL
-    MPI_Comm comm = grid->comm;
-    int *l_nbr    = grid->l_nbr;
-    int *r_nbr    = grid->r_nbr;
-  
-    BoundaryExchange3D(grid, l_nbr, r_nbr , MPI_DOUBLE, (char *) u[0][0], comm);    
+  BExchange3D((char *) u[0][0], MPI_DOUBLE, grid);
   #endif
 
   #if (GRAV_BOUNDARY == GRAV_PERIODIC)
@@ -396,7 +399,9 @@ void CalculateResidualNU(double ***u, double ***S, double sT, double ***defect, 
   }
 }
 
-void BoundaryReconstructNU(double ***u, BoundaryStruct boundary, MGGrid *grid)
+/* *************************************************************** */
+void BoundaryReconstructNU(double ***u, BStruct boundary, MGGrid *grid)
+/* *************************************************************** */
 /*! 
  * Fill the cell centered values at the ghost cell from the values at the 
  * cell edges (as computed from the multipole expansion) by linear extrapolation 
@@ -521,7 +526,7 @@ void BoundaryReconstructNU(double ***u, BoundaryStruct boundary, MGGrid *grid)
   #if GRAV_BOUNDARY == GRAV_PERIODIC
   /* ----------------------------------------------------------------- 
      populate the ghost cells if the boundary is periodic
-     but dimension is not parally decompsed (i,e nproc[dim] == 1).
+     but dimension is not parallely decompsed (i,e nproc[dim] == 1).
      If nproc[dim] > 1, the ghost cell values will be automatically
      updated during the boundary exchange
     ------------------------------------------------------------------ */

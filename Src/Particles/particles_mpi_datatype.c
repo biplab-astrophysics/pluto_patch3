@@ -89,7 +89,7 @@ void Particles_StructDatatype()
   MPI_Type_commit(&MPI_PARTICLE);
   
 #elif PARTICLES == PARTICLES_SINK
-  #define N_ELEMENTS 18
+  #define N_ELEMENTS 20
   MPI_Datatype types[N_ELEMENTS] = {MPI_DOUBLE,    /* coord[3]     */
                                     MPI_DOUBLE,    /* speed[3]     */
                                     MPI_DOUBLE,    /* coord_old[3] */
@@ -97,6 +97,7 @@ void Particles_StructDatatype()
                                     MPI_DOUBLE,    /* coord_cart[3] */
                                     MPI_DOUBLE,    /* speed_cart[3] */                                    
                                     MPI_DOUBLE,    /* acc[3]       */
+                                    MPI_DOUBLE,    /* acc_ind[3]   */
                                     MPI_DOUBLE,    /* acc_old[3]   */
                                     MPI_DOUBLE,    /* angmom[3]    */
                                     MPI_DOUBLE,    /* angmom_old[3]*/
@@ -107,9 +108,10 @@ void Particles_StructDatatype()
                                     MPI_DOUBLE,    /* color        */
                                     MPI_INT,       /* cell[3]      */
                                     MPI_INT,       /* gcell[3]     */
+                                    MPI_INT,       /* proc         */
                                     MPI_UINT32_T}; /* id           */
 
-  int blocklengths[N_ELEMENTS] = {3,3,3,3,3,3,3,3,3,3,1,1,1,1,1,3,3,1};
+  int blocklengths[N_ELEMENTS] = {3,3,3,3,3,3,3,3,3,3,3,1,1,1,1,1,3,3,1,1};
   MPI_Aint offsets[N_ELEMENTS];
 
   i = 0;
@@ -120,6 +122,7 @@ void Particles_StructDatatype()
   offsets[i++] = offsetof(Particle, coord_cart);
   offsets[i++] = offsetof(Particle, speed_cart);  
   offsets[i++] = offsetof(Particle, acc);
+  offsets[i++] = offsetof(Particle, acc_ind);
   offsets[i++] = offsetof(Particle, acc_old);
   offsets[i++] = offsetof(Particle, angmom);
   offsets[i++] = offsetof(Particle, angmom_old);
@@ -130,6 +133,7 @@ void Particles_StructDatatype()
   offsets[i++] = offsetof(Particle, color);
   offsets[i++] = offsetof(Particle, cell);
   offsets[i++] = offsetof(Particle, gcell);
+  offsets[i++] = offsetof(Particle, proc);
   offsets[i++] = offsetof(Particle, id);
 
   MPI_Type_create_struct(N_ELEMENTS, blocklengths, offsets, types, &MPI_PARTICLE);

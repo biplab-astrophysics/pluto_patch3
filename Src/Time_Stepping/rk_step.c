@@ -132,11 +132,6 @@ int AdvanceStep (Data *d, timeStep *Dts, Grid *grid)
   DIM_LOOP(nv) TOT_LOOP(k,j,i) Bs0[nv][k][j][i] = d->Vs[nv][k][j][i];
 #endif
 
-/* -- 1b. Update sink particles -- */  
-#if (COOLING == NO && PARTICLES == PARTICLES_SINK)
-  Particles_Sink_Update(d, Dts, g_dt, grid);
-#endif
-
 /* -- 1c. Compute Particles feedback / Advance with pred. step -- */
 
   #if PARTICLES == PARTICLES_CR
@@ -158,17 +153,8 @@ int AdvanceStep (Data *d, timeStep *Dts, Grid *grid)
     #if (SOLVE_AT_SUBSTEPS)
       double ***rho_tmp = ARRAY_3D(NX3_TOT,NX2_TOT,NX1_TOT,double);
       TOT_LOOP(k,j,i) rho_tmp[k][j][i] = d->Uc[k][j][i][RHO];
-  
-      #if (!defined GRAV_SOLVER || GRAV_SOLVER == MULTIGRID)
-        if (g_mg_levels[0].grid->uniform){
-          MultigridSolver(d->Vc[RHO],d->Gpot, grid, g_mg_levels, g_mg_nelevel, g_poisson_tol);
-        }else{
-          MultigridSolverNU(data.Vc[RHO],data.Gpot, grd, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-        }
-      #else
-        SingleGridSolver(d->Vc[RHO], d->Gpot, grid, g_sg_grid, g_poisson_toltol);
-      #endif
-      CalculateGravAcceleration(d, grid);
+      SolvePoisson(rho_tmp, d->Gpot, grid);
+      CalculateGravAcceleration(d, g_sg_grid);
     #endif
   #endif
 
@@ -243,16 +229,8 @@ int AdvanceStep (Data *d, timeStep *Dts, Grid *grid)
   #if (SELF_GRAV)
     #if (SOLVE_AT_SUBSTEPS)
       TOT_LOOP(k,j,i) rho_tmp[k][j][i] = d->Uc[k][j][i][RHO];
-      #if (!defined GRAV_SOLVER || GRAV_SOLVER == MULTIGRID)
-        if (g_mg_levels[0].grid->uniform){
-          MultigridSolver(rho_tmp,d->Gpot, grid, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-        }else{
-          MultigridSolverNU(data.Vc[RHO],data.Gpot, grd, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-        }
-      #else
-        SingleGridSolver(d->Vc[RHO], d->Gpot, grid, g_sg_grid, g_poisson_tol);
-      #endif
-      CalculateGravAcceleration(d, grid);
+      SolvePoisson(rho_tmp, d->Gpot, grid);
+      CalculateGravAcceleration(d, g_sg_grid);
     #endif
   #endif
 
@@ -328,17 +306,9 @@ int AdvanceStep (Data *d, timeStep *Dts, Grid *grid)
 
   #if (SELF_GRAV)
     #if (SOLVE_AT_SUBSTEPS)
-      TOT_LOOP(k,j,i) rho_tmp[k][j][i] = d->Uc[k][j][i][RHO];
-      #if (!defined GRAV_SOLVER || GRAV_SOLVER == MULTIGRID)
-        if (g_mg_levels[0].grid->uniform){
-          MultigridSolver(rho_tmp,d->Gpot, grid, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-        }else{
-          MultigridSolverNU(data.Vc[RHO],data.Gpot, grd, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-        }
-      #else
-        SingleGridSolver(d->Vc[RHO], d->Gpot, grid, g_sg_grid, g_poisson_tol);
-      #endif
-      CalculateGravAcceleration(d, grid);
+    TOT_LOOP(k,j,i) rho_tmp[k][j][i] = d->Uc[k][j][i][RHO];
+    SolvePoisson(rho_tmp, d->Gpot, grid);
+    CalculateGravAcceleration(d, g_sg_grid);
     #endif
   #endif
 
@@ -458,7 +428,7 @@ int AdvanceStep (Data *d, timeStep *Dts, Grid *grid)
       
       /* If sink to gas force is activated */
       #if (PARTICLES == PARTICLES_SINK && \
-          (ACTIVE_SINK && SINK_TO_GAS_FORCE))
+           SINK_TO_GAS_FORCE)
         acc += d->acc_p[dir][k][j][i];
       #endif
       

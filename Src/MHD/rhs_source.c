@@ -97,6 +97,15 @@
  #define iMPHI MX2  /* -- for Cartesian coordinates -- */
 #endif
 
+#if (SELF_GRAV || ((PARTICLES == PARTICLES_SINK) && \
+    (SINK_TO_GAS_FORCE)))
+  #define ADD_GRAV_TERM  YES
+#else
+  #define  ADD_GRAV_TERM  NO
+#endif
+
+#define ADD_INDIRECT_TERMS (INDIRECT_GAS_TO_GAS || INDIRECT_SINK_TO_GAS)
+
 /* *********************************************************************** */
 void RightHandSideSource (const Sweep *sweep, timeStep *Dts,
                           int beg, int end, double dt, double *phi_p, Grid *grid)
@@ -119,7 +128,7 @@ void RightHandSideSource (const Sweep *sweep, timeStep *Dts,
   const State *stateL = &(sweep->stateL);
   const State *stateR = &(sweep->stateR);
 
-  double r_1, g[3];
+  double r_1, g[3], gG[3];
 
   double dtdx, scrh, ct;
   double Sm;
@@ -151,6 +160,33 @@ void RightHandSideSource (const Sweep *sweep, timeStep *Dts,
 #if (PHYSICS == MHD) && (BACKGROUND_FIELD == YES)
   GetBackgroundField (stateC, beg, end, CELL_CENTER, grid);
   Bg0 = stateC->Bbck;
+#endif
+
+#if ADD_GRAV_TERM
+  double **g_c  = sweep->g_c;
+#endif
+
+#if INDIRECT_TERMS
+  const double *Id_cart = sweep->Id_cart;
+  const double *Ip_cart = sweep->Ip_cart;
+
+  double a1, a2, a3;
+  double acc1, acc2, acc3;
+
+  a1 = 0;
+  a2 = 0;
+  a3 = 0;
+
+  #if INDIRECT_GAS_TO_GAS
+  a1 += Id_cart[IDIR];
+  a2 += Id_cart[JDIR];
+  a3 += Id_cart[KDIR];
+  #endif
+  #if INDIRECT_SINK_TO_GAS
+  a1 += Ip_cart[IDIR];
+  a2 += Ip_cart[JDIR];
+  a3 += Ip_cart[KDIR];
+  #endif
 #endif
 
 /* --------------------------
@@ -278,8 +314,38 @@ void RightHandSideSource (const Sweep *sweep, timeStep *Dts,
                 rhs[i][ENG] -= phi_c*rhs[i][RHO];)
       #endif
 
-      /* ----------------------------------------------------
-       I4. Irradiation
+    /* ----------------------------------------------------
+       I4. Self-gravitational force
+       ---------------------------------------------------- */
+      #if ADD_GRAV_TERM
+      gG[IDIR] = g_c[i][IDIR];
+      gG[IDIR] *= REDUCED_G;
+      
+      rhs[i][MX1] += dt*vg[RHO]*gG[IDIR];
+      IF_DUST_FLUID( rhs[i][MX1_D] += dt*vg[RHO_D]*gG[IDIR];)
+      IF_ENERGY(rhs[i][ENG] += dt*0.5*(flux[i][RHO] + flux[i-1][RHO])*gG[IDIR];)
+      #endif
+
+    /* ----------------------------------------------------
+       I5. Add indirect force
+       ---------------------------------------------------- */
+      #if ADD_INDIRECT_TERMS
+      #if GEOMETRY == SPHERICAL
+        acc1 = a1*sin(x2[j])*cos(x3[k]) +
+              a2*sin(x2[j])*sin(x3[k]) +
+              a3*cos(x2[j]);
+      #elif (GEOMETRY == POLAR || GEOMETRY == CYCLINDRICAL)
+        acc1 = a1*cos(x2[j]) + a2*sin(x2[j]);
+      #endif
+      gG[IDIR] = acc1*REDUCED_G;
+       
+      rhs[i][MX1] += dt*vg[RHO]*gG[IDIR];
+      IF_DUST_FLUID( rhs[i][MX1_D] += dt*vg[RHO_D]*gG[IDIR];)
+      IF_ENERGY(rhs[i][ENG] += dt*0.5*(flux[i][RHO] + flux[i-1][RHO])*gG[IDIR];)
+      #endif
+
+    /* ----------------------------------------------------
+       I6. Irradiation
        ---------------------------------------------------- */
       #if RADIATION
       #if IRRADIATION && (!RADIATION_IMPLICIT_NR)
@@ -364,6 +430,36 @@ void RightHandSideSource (const Sweep *sweep, timeStep *Dts,
       IF_ENERGY(phi_c        = BodyForcePotential(x1[i], x2[j], x3[k]); 
                 rhs[j][ENG] -= phi_c*rhs[j][RHO];)
       #endif
+
+    /* ----------------------------------------------------
+       J4. Self-gravitational/indirect force
+       ---------------------------------------------------- */
+      #if ADD_GRAV_TERM
+      gG[JDIR] = g_c[j][JDIR];
+      gG[JDIR] *= REDUCED_G;
+
+      rhs[j][MX2]   += dt*vg[RHO]*gG[JDIR];
+      IF_DUST_FLUID(rhs[j][MX2_D] += dt*vg[RHO_D]*gG[JDIR];)
+      IF_ENERGY(rhs[j][ENG] += dt*0.5*(flux[j][RHO] + flux[j-1][RHO])*gG[JDIR];)
+      #endif
+    /* ----------------------------------------------------
+       J5. Add indirect force
+       ---------------------------------------------------- */
+      #if ADD_INDIRECT_TERMS
+      #if GEOMETRY == SPHERICAL
+        acc2 = a1*cos(x2[j])*cos(x3[k]) +
+               a2*cos(x2[j])*sin(x3[k]) -
+               a3*sin(x2[j]);
+      #elif (GEOMETRY == POLAR || GEOMETRY == CYLINDRICAL)
+        acc2 = -a1*sin(x2[j]) + a2*cos(x2[j]);
+      #endif
+      gG[JDIR] = acc2*REDUCED_G;
+
+     rhs[j][MX2]   += dt*vg[RHO]*gG[JDIR];
+     IF_DUST_FLUID(rhs[j][MX2_D] += dt*vg[RHO_D]*gG[JDIR];)
+     IF_ENERGY(rhs[j][ENG] += dt*0.5*(flux[j][RHO] + flux[j-1][RHO])*gG[JDIR];)
+     #endif
+
     }
 
   }else if (g_dir == KDIR){
@@ -411,6 +507,34 @@ void RightHandSideSource (const Sweep *sweep, timeStep *Dts,
       IF_ENERGY(phi_c        = BodyForcePotential(x1[i], x2[j], x3[k]);
                 rhs[k][ENG] -= phi_c*rhs[k][RHO];)
       #endif
+
+    /* ----------------------------------------------------
+       K4. Self-gravitational forces
+       ---------------------------------------------------- */
+      #if ADD_GRAV_TERM
+      gG[KDIR] = g_c[k][KDIR];
+
+      gG[KDIR] *= REDUCED_G;
+
+      rhs[k][MX3]   += dt*vg[RHO]*gG[KDIR];
+      IF_DUST_FLUID(rhs[k][MX3_D] += dt*vg[RHO_D]*gG[KDIR];)
+      IF_ENERGY(rhs[k][ENG] += dt*0.5*(flux[k][RHO] + flux[k-1][RHO])*gG[KDIR];)
+      #endif
+    /* ----------------------------------------------------
+       K4. Self-gravitational/indirect forces
+       ---------------------------------------------------- */
+      #if ADD_INDIRECT_TERMS
+      #if GEOMETRY == SPHERICAL
+        acc3 = -a1*sin(x3[k]) + a2*cos(x3[k]);
+      #elif (GEOMETRY == POLAR || GEOMETRY == CYLINDRICAL)
+        acc3 = a3;
+      #endif
+      gG[KDIR] += acc3*REDUCED_G;
+
+      rhs[k][MX3]   += dt*vg[RHO]*gG[KDIR];
+      IF_DUST_FLUID(rhs[k][MX3_D] += dt*vg[RHO_D]*gG[KDIR];)
+      IF_ENERGY(rhs[k][ENG] += dt*0.5*(flux[k][RHO] + flux[k-1][RHO])*gG[KDIR];)  
+      #endif    
     }
   }
 

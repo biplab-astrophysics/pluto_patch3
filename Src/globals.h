@@ -131,6 +131,12 @@ double g_minDensity    = 1.e-12; /** < Density floor if user wants to use > */
   double g_polytropeCoeff[MAX_POLYTROPE];
 #endif
 
+/* Define global variables for beta cooling */
+#if COOLING == BETA
+  double g_coolBeta = 1.0;  // Cooling beta
+  double g_GM       = 1.0;  // Prefactor for orbital frequency calculation
+#endif
+
 #if RADIATION
  double g_absorptionCoeff = 0.0;	//Absorption coefficient (code_length^2/code_energy)
  double g_scatteringCoeff = 0.0;	//Scattering coefficient (code_length^2/code_energy)
@@ -210,16 +216,13 @@ double g_inputParam[32]; /**< Array containing the user-defined parameters.
 /* global declaration for self-gravity module */
 #if (SELF_GRAV || SOLVE_POISSON || \
     ((PARTICLES == PARTICLES_SINK) && \
-    ((ACTIVE_SINK && GAS_TO_SINK_FORCE) || \
+    ((GAS_TO_SINK_FORCE) || \
     (SINK_TYPE == CLUSTER))))
 
   double g_poisson_tol;
   double g_GravityStartTime = 0.;
-  #if GRAV_SOLVER == MULTIGRID
-    int g_mg_nlevel;
-    MGGrid *g_mg_grids;
-    LEVEL_INFO *g_mg_levels;
-  #else
-    MGGrid *g_sg_grid;
+  int    g_curr_mg_level;
+  #if GEOMETRY != CARTESIAN
+  int g_mode;
   #endif
 #endif	

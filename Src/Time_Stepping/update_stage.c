@@ -103,6 +103,13 @@ void UpdateStage(Data *d, Data_Arr Uc, Data_Arr Us, double **aflux,
   }
   #endif
 
+  #if INDIRECT_TERMS
+  DIM_LOOP(dir){
+    sweep.Id_cart[dir] = d->Id_cart[dir];
+    sweep.Ip_cart[dir] = d->Ip_cart[dir];
+  }
+  #endif
+
 /* --------------------------------------------------------
    1. Compute Fcr force only at predictor step
       (g_intStage == 1).
@@ -178,7 +185,7 @@ void UpdateStage(Data *d, Data_Arr Uc, Data_Arr Us, double **aflux,
        2a. Reset the g_c array for gravity related update 
        ---------------------------------------------------- */
       #if ((SELF_GRAV == YES) || ((PARTICLES == PARTICLES_SINK) && \
-                           (ACTIVE_SINK && SINK_TO_GAS_FORCE)))
+                           SINK_TO_GAS_FORCE))
         ResetAccArray(sweep.g_c);
       #endif
 
@@ -208,7 +215,7 @@ void UpdateStage(Data *d, Data_Arr Uc, Data_Arr Us, double **aflux,
 
       /* Sink to gas force */
       #if PARTICLES == PARTICLES_SINK
-        #if(ACTIVE_SINK && SINK_TO_GAS_FORCE)
+        #if SINK_TO_GAS_FORCE
           for ((*ip) = nbeg-1; (*ip) <=nend; (*ip)++){
             sweep.g_c[*ip][g_dir] += d->acc_p[g_dir][k][j][i];
           }
@@ -282,12 +289,6 @@ void UpdateStage(Data *d, Data_Arr Uc, Data_Arr Us, double **aflux,
        ---------------------------------------------------- */
 
       RightHandSide (&sweep, Dts, nbeg, nend, dt, grid);
-
-      /* Add gravitational source to the right hand side */
-      #if (SELF_GRAV || ((PARTICLES == PARTICLES_SINK) && \
-             (ACTIVE_SINK && SINK_TO_GAS_FORCE)))
-        AddGravitySourceTerm(&sweep, Dts, nbeg, nend, dt, grid);
-      #endif
 
       #if FORCED_TURB == YES
       if (g_stepNumber%Ft->StirFreq == 0 ? 1:0){
@@ -376,8 +377,13 @@ void UpdateStage(Data *d, Data_Arr Uc, Data_Arr Us, double **aflux,
 #if (PARABOLIC_FLUX & EXPLICIT)
   RBoxDefine (IBEG, IEND, JBEG, JEND, KBEG, KEND, CENTER, &sweepBox);
   ParabolicUpdate (d, Uc, &sweepBox, aflux, dt, Dts, grid);
-  #if (defined STAGGERED_MHD) && (RESISTIVITY == EXPLICIT)
-  CT_ResistiveEMF (d, 1, grid);
+  #if (defined STAGGERED_MHD)
+    #if (RESISTIVITY == EXPLICIT)
+      CT_ResistiveEMF (d, 1, grid);
+    #endif
+    #if (AMBIPOLAR_DIFFUSION == EXPLICIT)
+      CT_AmbipolarEMF (d, 1, grid);
+    #endif
   #endif
 #endif
 

@@ -1,9 +1,52 @@
+/* ///////////////////////////////////////////////////////////////////// */
+/*!
+ \ file                                                                    *
+ \brief Clump identification and sink (star cluster) formation module.
+
+ This module implements the identification of star-forming clumps in a
+ gas density field and the subsequent creation and evolution of sink
+ particles representing star clusters.
+
+ The workflow is based on:
+ 1. Identification of connected overdense structures using a
+ FellWalker-style algorithm (ClumpFind).
+ 2. Extraction of local and global density maxima within each clump.
+ 3. Evaluation of physical conditions for star formation, including
+ turbulence-regulated star formation efficiency.
+ 4. Conversion of gas mass into stellar mass via sink particle growth.
+
+ Clumps are intended to represent giant molecular clouds (GMCs), while
+ sink particles represent embedded star clusters rather than individual
+ collapsing objects.
+
+ Key physical assumptions:
+ - Star formation is restricted to cold gas (T < 10^4 K).
+ - The density PDF is approximated as log-normal.
+ - Star formation follows a turbulence-regulated SFR model.
+ - Sink radius controls clustering scale, not individual collapse.
+
+ \author A. Mandal (amandal@aip.de)
+ \date   March 15, 2024
+ */
+/* ///////////////////////////////////////////////////////////////////// */
+
 #include <limits.h>
 
-#define phi_x       0.19
-#define phi_t       2.04
-#define epsilon_SFR 0.015
-#define b_turb      0.5
+#ifndef phi_x
+  #define phi_x       0.19
+#endif
+
+#ifndef phi_t
+  #define phi_t       2.04
+#endif
+
+#ifndef epsilon_SFR
+  #define epsilon_SFR 0.015
+#endif
+
+#ifndef b_turb
+  #define b_turb      0.5
+#endif
 
 #define APPEND(a,b,n,type) {\
   a = realloc(a,(n+1)*sizeof(type));\
@@ -143,7 +186,7 @@ typedef struct{
   int *acc_bound;
   int isboundary;
   int *n_per_bound;
-}BoundaryStruct;
+}ClumpBoundary;
 
 typedef struct{
   int acc;
@@ -182,7 +225,7 @@ Cell            LargeSearch(double ***, Grid *, int, int, int, int);
 int             CheckIsolated(int ***, int, int, int);
 ClumpFindOutput ClumpFind(double ***, double, int, Grid *);
 int             In(int, int *, int);
-BoundaryStruct  CheckBoundary(int ***, int, int, int);
+ClumpBoundary   CheckBoundary(int ***, int, int, int);
 void            FindNeighbors(Clump *, int, int ***, double ***, Grid *);
 MergeStruct     *FindClumpsToMerge(Clump *, int, Grid *);
 void            DFS(int , MergeStruct *, int *, GroupInfo *, HashTable *, Grid *);

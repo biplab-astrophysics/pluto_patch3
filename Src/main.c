@@ -144,7 +144,7 @@ int main (int argc, char *argv[])
   Dts.particles_tstart = runtime.particles_tstart;
   
   #if PARTICLES == PARTICLES_SINK
-    #if (ACTIVE_SINK == YES && NBODY_FORCE == YES)
+    #if (NBODY_FORCE == YES)
       #if SINK_BOUNDARY == PERIODIC
       if (prank==0) printf("Calculating EwaldField...\n");
       CalculateEwaldField();
@@ -181,61 +181,40 @@ int main (int argc, char *argv[])
    
   #if (SELF_GRAV || SOLVE_POISSON || \
       ((PARTICLES == PARTICLES_SINK) && \
-      ((ACTIVE_SINK && GAS_TO_SINK_FORCE) || \
+      ((GAS_TO_SINK_FORCE) || \
       (SINK_TYPE == CLUSTER))))
-    if (SELF_GRAV){
-      if (DIMENSIONS != 3 || GEOMETRY != CARTESIAN){
-        print("Error: Self-gravity works only in 3D cartesian geometry.\n");
-        QUIT_PLUTO(1);
-      }
-    }
-    
-    /* Set Gpot array to zero */
-    ResetArray3D(data.Gpot, NX1_TOT, NX2_TOT, NX3_TOT, double);
-    /* Initialize gravity solver */
-    InitializeGravitySolver(grd);
-    
+
     /* to store the density temporarily */
     double ***rho_tmp = ARRAY_3D(NX3_TOT, NX2_TOT, NX1_TOT, double);
-    memcpy(rho_tmp[0][0], data.Vc[RHO][0][0], NX1_TOT*NX2_TOT*NX3_TOT*sizeof(double));
-    
-    /* if DUST_FLUID is activated and dust self-gravity 
-       is on add dust density to rho_tmp array */
-    #if DUST_FLUID
-      #if DUST_SELF_GRAV
-        TOT_LOOP(k,j,i) rho_tmp[k][j][i] += data.Vc[RHO_D][k][j][i];
+    if ((cmd_line.restart == NO && cmd_line.h5restart == NO) || GEOMETRY != CARTESIAN){
+      memcpy(rho_tmp[0][0], data.Vc[RHO][0][0], NX1_TOT*NX2_TOT*NX3_TOT*sizeof(double));
+      
+      /* if DUST_FLUID is activated and dust self-gravity 
+        is on add dust density to rho_tmp array */
+      #if DUST_FLUID
+        #if DUST_SELF_GRAV
+          TOT_LOOP(k,j,i) rho_tmp[k][j][i] += data.Vc[RHO_D][k][j][i];
+        #endif
       #endif
-    #endif
+      SolvePoisson(&data, rho_tmp, data.Gpot, grd);
     
-    #if (!defined GRAV_SOLVER || GRAV_SOLVER == MULTIGRID)
-      if (g_time >= g_GravityStartTime){ /* solver only when g_time is greater
-                                            than g_GravityStartTime */
-        if (g_mg_levels[0].grid->uniform){ /* if grid is uniform globally */
-          MultigridSolver(rho_tmp, data.Gpot, grd, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-        }else{ /* for non-unoform grid */
-          MultigridSolverNU(rho_tmp, data.Gpot, grd, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-        }
-      }
-    #else
-      MGGrid *grid = MakeSingleGrid(grd);
-      if (g_time >= g_GravityStartTime){
-        SingleGridSolver(rho_tmp, data.Gpot, grd, g_sg_grid, g_poisson_tol);
-      }
-    #endif
+    }else{
+      RestartGravity(&data, grd);
+    }
   #endif
   
   /* Calculate the gravitational acceleration from the 
      potential if self-gravity is activated or GAS_TO_SINK_FORCE is YES */
   #if (SELF_GRAV || \
        ((PARTICLES == PARTICLES_SINK) && \
-       (ACTIVE_SINK && GAS_TO_SINK_FORCE)))
-    CalculateGravAcceleration(&data, grd);
+       (GAS_TO_SINK_FORCE)))
+    CalculateGravAcceleration(&data, data.mg->base_grid);
   #endif
 
   /* If SINK_TO_GAS_FORCE is activated, calculate the gravitational
      acceleration due to the particles at each cell of the grid */
   #if PARTICLES == PARTICLES_SINK
-    #if (ACTIVE_SINK && SINK_TO_GAS_FORCE)
+    #if (SINK_TO_GAS_FORCE)
       CalculateSinkToGasAcceleration(&data, grd);
     #endif
   #endif
@@ -265,45 +244,8 @@ int main (int argc, char *argv[])
     clock_beg = clock();
     #endif
 
-  /* --------------------------------------------------
-     1a. Solve the gravitational potential at 
-         the begining of every time step.
-     -------------------------------------------------- */    
-    
-    #if (SELF_GRAV || \
-         ((PARTICLES == PARTICLES_SINK) && \
-          ((ACTIVE_SINK && GAS_TO_SINK_FORCE)|| \
-          (SINK_TYPE == CLUSTER))))
-      #if (!SOLVE_AT_SUBSTEPS)
-      
-        memcpy(rho_tmp[0][0], data.Vc[RHO][0][0], NX1_TOT*NX2_TOT*NX3_TOT*sizeof(double));
-        #if DUST_FLUID
-          #if DUST_SELF_GRAV
-            TOT_LOOP(k,j,i) rho_tmp[k][j][i] += data.Vc[RHO_D][k][j][i];
-          #endif
-        #endif
-
-        /* solve for gravitational potential */
-        #if (!defined GRAV_SOLVER || GRAV_SOLVER == MULTIGRID)
-          if (g_time >= g_GravityStartTime){
-            if (g_mg_levels[0].grid->uniform){
-              MultigridSolver(rho_tmp, data.Gpot, grd, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-            }else{
-              MultigridSolverNU(rho_tmp, data.Gpot, grd, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-            }
-          }
-        #else
-          if (g_time >= g_GravityStartTime){
-            SingleGridSolver(rho_tmp, data.Gpot, grd, g_sg_grid, g_poisson_tol);
-          }
-        #endif
-        /* Calculate the gravitational acceleration from the potential */
-        CalculateGravAcceleration(&data, grd);
-      #endif
-    #endif
-
   /* ------------------------------------------------------
-     1b. Check if this is the last integration step:
+     1a. Check if this is the last integration step:
          - final tstop has been reached: adjust time step
          - or max number of steps has been reached
      ------------------------------------------------------ */
@@ -317,7 +259,7 @@ int main (int argc, char *argv[])
     }
 
   /* ------------------------------------------------------
-     1c. Update log file
+     1b. Update log file
      ------------------------------------------------------ */
 
     if (g_stepNumber%runtime.log_freq == 0) {
@@ -325,7 +267,7 @@ int main (int argc, char *argv[])
     }
 
   /* -----------------------------------------------------
-     1d. Check for when to solve the gravitational potential 
+     1c. Check for when to solve the gravitational potential 
          when SOLVE_POISSON == TRUE
      ----------------------------------------------------- */
 
@@ -339,22 +281,13 @@ int main (int argc, char *argv[])
 
       if (solve_potential == 1){
         print("solving gravitational potential..\n");
-        
-        #if (!defined GRAV_SOLVER || GRAV_SOLVER == MULTIGRID)
-          if (g_mg_levels[0].grid->uniform){
-            MultigridSolver(data.Vc[RHO],data.Gpot, grd, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-          }else{
-            MultigridSolverNU(data.Vc[RHO],data.Gpot, grd, g_mg_levels, g_mg_nlevel, g_poisson_tol);
-          }
-        #else
-          SingleGridSolver(data.Vc[RHO], data.Gpot, grd, g_sg_grid, g_poisson_tol);
-        #endif
+        SolvePoisson(&data, data.Vc[RHO], data.Gpot, grd);
         solve_potential = 0;
       }
     #endif
 
   /* ----------------------------------------------------
-     1e. Check if it's time to write or perform analysis
+     1d. Check if it's time to write or perform analysis
      ---------------------------------------------------- */
 
     if (!first_step && cmd_line.write) {
@@ -363,7 +296,7 @@ int main (int argc, char *argv[])
     }
 
   /* ----------------------------------------------------
-     1f. Advance solution array by a single time step
+     1e. Advance solution array by a single time step
          g_dt = dt(n). After this step U^n -> U^{n+1}
      ---------------------------------------------------- */
 
@@ -381,7 +314,7 @@ int main (int argc, char *argv[])
     if (cmd_line.jet != -1) UnsetJetDomain (&data, cmd_line.jet, grd);
 
   /* ----------------------------------------------------
-     1g. Integration didn't go through. Step must
+     1f. Integration didn't go through. Step must
          be redone from previously saved solution.
      ---------------------------------------------------- */
 /*
@@ -392,6 +325,33 @@ int main (int argc, char *argv[])
       GET_SOL(&data);
     }
 */
+
+  /* ---------------------------------------------------------------
+     1g. Solve the gravitational potential after the integration
+         step, such that the potential will be used in the next step
+     --------------------------------------------------------------- */    
+    
+    #if (SELF_GRAV || \
+         ((PARTICLES == PARTICLES_SINK) && \
+          ((GAS_TO_SINK_FORCE)|| \
+          (SINK_TYPE == CLUSTER))))
+      #if (!SOLVE_AT_SUBSTEPS)
+      
+        memcpy(rho_tmp[0][0], data.Vc[RHO][0][0], NX1_TOT*NX2_TOT*NX3_TOT*sizeof(double));
+        #if DUST_FLUID
+          #if DUST_SELF_GRAV
+            TOT_LOOP(k,j,i) rho_tmp[k][j][i] += data.Vc[RHO_D][k][j][i];
+          #endif
+        #endif
+        /* Solve Poisson equation for gravity */
+        SolvePoisson(&data, rho_tmp, data.Gpot, grd);
+
+        #if (SELF_GRAV || (PARTICLES == PARTICLES_SINK && GAS_TO_SINK_FORCE))
+          /* Calculate the gravitational acceleration from the potential */
+          CalculateGravAcceleration(&data, data.mg->base_grid);
+        #endif
+      #endif
+    #endif
 
   /* ------------------------------------------------------
      1h. Global MPI reduction operations
@@ -441,8 +401,6 @@ int main (int argc, char *argv[])
 
     #if (COOLING == NO)
     g_dt = NextTimeStep(&Dts, &runtime, grd);
-    #elif (COOLING != NO && PARTICLES == PARTICLES_SINK)
-    g_dt = NextTimeStep(&Dts, &runtime, grd);    
     #else
     if (g_stepNumber%2 == 1) g_dt = NextTimeStep(&Dts, &runtime, grd);
     #endif
@@ -489,13 +447,10 @@ int main (int argc, char *argv[])
   /* Free multigrid related memory */
   #if (SELF_GRAV || SOLVE_POISSON || \
       ((PARTICLES == PARTICLES_SINK) && \
-      ((ACTIVE_SINK && GAS_TO_SINK_FORCE)|| \
+      ((GAS_TO_SINK_FORCE)|| \
       (SINK_TYPE == CLUSTER))))
       
-    #if (!defined GRAV_SOLVER || GRAV_SOLVER == MULTIGRID)
-      int l;
-      for (l=0; l<g_mg_nlevel; l++) FreeLevelInfo(g_mg_levels[l]);
-    #endif
+    FinalizeGravitySolver(&data);
     FreeArray3D((void ***) rho_tmp);
   #endif
   
@@ -603,14 +558,14 @@ int Integrate (Data *d, timeStep *Dts, Grid *grid)
   FARGO_AverageVelocity(d, grid);
   #endif
   
-  #if (RADIATION_NR || (COOLING != NO && PARTICLES == PARTICLES_SINK)) 
+  #if (RADIATION_NR || (PARTICLES == PARTICLES_SINK))
     // Source step dt/2 -> Hydro step dt -> Source step dt/2
     SplitSource (d, 0.5*g_dt, Dts, grid);
     err = AdvanceStep (d, Dts, grid);
     SplitSource (d, 0.5*g_dt, Dts, grid);
     
-    // Update particles when cooling isa ctivated
-    #if (COOLING != NO && PARTICLES == PARTICLES_SINK)
+    // Update sink particles
+    #if (PARTICLES == PARTICLES_SINK)
     Particles_Sink_Update(d, Dts, g_dt, grid);  
     #endif
   #else // Source step dt -> Hydro step dt -> Hydro step dt -> Source step dt

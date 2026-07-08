@@ -94,10 +94,8 @@ int RuntimeSetup (Runtime *runtime, cmdLine *cmd_line, char *ini_file)
         runtime->patch_type[idim][ip] = LOGARITHMIC_INC_GRID;
       }else if (strcmp(str_var,"l-") == 0){
         runtime->patch_type[idim][ip] = LOGARITHMIC_DEC_GRID;
-      }else if (strcmp(str_var,"ls") == 0){
-        runtime->patch_type[idim][ip] = LOGARITHMIC_SYM_GRID;
-      }else{ 
-        printf ("\nRuntimeSetup(): You must specify either 'u', 's', 'l+', 'l-' or 'ls' as grid-type in %s\n",
+      }else{
+        printf ("\nRuntimeSetup(): You must specify either 'u', 's', 'l+', or, 'l-' as grid-type in %s\n",
                 ini_file);
         QUIT_PLUTO(1);
       }
@@ -163,9 +161,6 @@ int RuntimeSetup (Runtime *runtime, cmdLine *cmd_line, char *ini_file)
 
   if (ParamExist("CFL_grav")) runtime->cfl_grav = atof(ParamFileGet("CFL_grav",1));
   else runtime->cfl_grav = 0.25;
-  
-  if (ParamExist("log_grid_alpha")) runtime->alpha_grid = atof(ParamFileGet("log_grid_alpha",1));
-  else runtime->alpha_grid = 10.;
 
 /* ------------------------------------------------------------
    [Solver] Section 
@@ -330,14 +325,6 @@ int RuntimeSetup (Runtime *runtime, cmdLine *cmd_line, char *ini_file)
     output->type  = PPM_OUTPUT;
     output->cgs   = 0;   /* Cannot write ppm in cgs units */
     GetOutputFrequency(output, "ppm");
-  }
-
- /* -- slice output -- */ 
-  if (ParamExist ("slice")){
-    output = runtime->output + (ipos++);
-    output->type  = SLICE_OUTPUT;
-    output->cgs   = 0;   /* Cannot write slice in cgs units */
-    GetOutputFrequency(output, "slice");
   }
 
  /* -- png output -- */

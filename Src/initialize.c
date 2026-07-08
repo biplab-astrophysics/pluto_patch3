@@ -338,7 +338,6 @@ void Initialize(Data *data, Runtime *runtime, Grid *grid, cmdLine *cmd_line)
       grid->rank_coord[idim] = coords[idim];
     }
   }
-
 #else  /* if NOT PARALLEL */
 
 /* -----------------------------------------------------
@@ -462,14 +461,14 @@ void Initialize(Data *data, Runtime *runtime, Grid *grid, cmdLine *cmd_line)
      Gravity and sink particle related allocation 
    ----------------------------------------------- */
 #if (SELF_GRAV == YES || SOLVE_POISSON == YES || \
-    ((PARTICLES == PARTICLES_SINK) && ((ACTIVE_SINK && SINK_TO_GAS_FORCE) || \
+    ((PARTICLES == PARTICLES_SINK) && ((SINK_TO_GAS_FORCE) || \
       SINK_TYPE == CLUSTER)))
        
   data->Gpot = ARRAY_3D(NX3_TOT, NX2_TOT, NX1_TOT, double);
   data->acc_g = ARRAY_4D(3, NX3_TOT, NX2_TOT, NX1_TOT, double);
 #endif
   
-#if ((PARTICLES == PARTICLES_SINK) && (ACTIVE_SINK && SINK_TO_GAS_FORCE ))
+#if ((PARTICLES == PARTICLES_SINK) && (SINK_TO_GAS_FORCE ))
   data->acc_p = ARRAY_4D(3, NX3_TOT, NX2_TOT, NX1_TOT, double);
 #endif
 #if (PARTICLES == PARTICLES_SINK && SINK_TYPE == CLUSTER)
@@ -592,23 +591,29 @@ void Initialize(Data *data, Runtime *runtime, Grid *grid, cmdLine *cmd_line)
   MakePV_TemperatureTable();
 #endif
 
-/* ----------------------------------------------
-   8b. Initialize arrays for storing the polytropic
-       EOS variables
+  /* ----------------------------------------------
+   8c. Initialize gravity solver
    ---------------------------------------------- */
-#if EOS == POLYTROPIC
-  g_npolytrope = 2;
-  g_maxPolytropeDensity[0] = 1.e-14;
-  g_maxPolytropeDensity[1] = 1.e30; /**< the upper bound is  
-                                         taken to be very high */
-  g_polytropeGamma[0] = 1.0001;  /**< isothermal (!=1 due to numerical issue) */
-  g_polytropeGamma[1] = 5./3.;   /**< adiabatic */
-  
-  /* only set the coefficient of the lowest piece
-   the rest will be calculated from the pressure 
-   continuity at the end of startup */
+#if (SELF_GRAV || SOLVE_POISSON || \
+    ((PARTICLES == PARTICLES_SINK) && \
+    ((GAS_TO_SINK_FORCE) || \
+    (SINK_TYPE == CLUSTER))))
 
-  g_polytropeCoeff[0] = POW2(0.2*1e5/UNIT_VELOCITY);
+  #if (SELF_GRAV || (PARTICLES == PARTICLES_SINK && GAS_TO_SINK_FORCE))
+    #if GEOMETRY == CYLINDRICAL
+      #error Error: Cylindrical co-ordinate is for 2D only. Use polar instaed.
+    #endif
+    #if DIMENSIONS != 3
+      #if GEOMETRY != SPHERICAL
+        #error Error: 2D Self-gravity does not work in chosen geometry.
+      #endif
+    #endif
+  #endif
+
+  /* Set Gpot array to zero */
+  ResetArray3D(data->Gpot, NX1_TOT, NX2_TOT, NX3_TOT, double);
+  /* Initialize gravity solver */
+  InitializeGravitySolver(data, grid, cmd_line);
 #endif
 
 /* ----------------------------------------------
@@ -663,7 +668,6 @@ void Initialize(Data *data, Runtime *runtime, Grid *grid, cmdLine *cmd_line)
 #if !(defined CHOMBO) && (defined GNUPLOT_HEADER)
   GnuplotSetting(runtime, grid);
 #endif
-
 }
 
 #ifdef PARALLEL

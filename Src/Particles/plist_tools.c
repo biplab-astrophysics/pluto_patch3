@@ -83,7 +83,10 @@ int Particles_Insert(Particle *dummy, Data *d, char mode, Grid *grid)
     if (mode == PARTICLES_CREATE_WITH_ID){  /* Id set by the user */
       dummy->tinj = g_time;                 /* Set injection time to current time */
     }
-    
+    #if PARTICLES == PARTICLES_SINK
+    dummy->proc = prank;
+    #endif
+
     new_node      = malloc(sizeof(particleNode)); /* Allocate memory for a new node */
     g_usedMemory += sizeof(particleNode);
     new_node->p   = *dummy;         /* Copy input particle */

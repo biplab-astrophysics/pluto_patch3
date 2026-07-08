@@ -3,6 +3,9 @@
 #define UNIT_MASS  ((UNIT_DENSITY)*POW3(UNIT_LENGTH))
 #define UNIT_TIME  ((UNIT_LENGTH)/(UNIT_VELOCITY))
 
+static double TrilinearInterpolation(double x, double y, double z, Grid *grid, double ***u);
+static int find_nearest_index(double *arr, int size, double value);
+
 /* ********************************************************************* */
 void BondiAccretion(Data *d, Grid *grid)
 /*!
@@ -79,33 +82,37 @@ void BondiAccretion(Data *d, Grid *grid)
   double p1_trans, p2_trans, p3_trans;
   double p1_new, p2_new, p3_new, v1_new, v2_new, v3_new;
   double p1_old, p2_old, p3_old;
+  double year = 3600.*24.*365.25;
   
 
 
   RBoxDefine(IBEG, IEND, JBEG, JEND, KBEG, KEND, CENTER, &box);
   
   ConsToPrim3D (d->Uc, d->Vc, d->flag, &box, grid);
+  Boundary(d, 0, grid);
 
   for (np=0; np<np_glob; np++){
     p = &(allP[np]);
     
-    
-    proc_host = -1;
-    
-    if ((p->coord[IDIR]>grid->xbeg[IDIR] && p->coord[IDIR]<grid->xend[IDIR]) &&
-        (p->coord[JDIR]>grid->xbeg[JDIR] && p->coord[JDIR]<grid->xend[JDIR]) &&
-        (p->coord[KDIR]>grid->xbeg[KDIR] && p->coord[KDIR]<grid->xend[KDIR])){
-    
+    if (prank==p->proc){
       proc_host = prank;
       
       ip = p->cell[IDIR];
       jp = p->cell[JDIR];
       kp = p->cell[KDIR];
     
+      /*
       dens_host = d->Vc[RHO][kp][jp][ip];
       v1_host   = d->Vc[VX1][kp][jp][ip];
       v2_host   = d->Vc[VX2][kp][jp][ip];
       v3_host   = d->Vc[VX3][kp][jp][ip];
+      */
+      
+      dens_host = TrilinearInterpolation(p->coord[0], p->coord[1], p->coord[2], grid, d->Vc[RHO]);
+      v1_host = TrilinearInterpolation(p->coord[0], p->coord[1], p->coord[2], grid, d->Vc[VX1]);
+      v2_host = TrilinearInterpolation(p->coord[0], p->coord[1], p->coord[2], grid, d->Vc[VX2]);
+      v3_host = TrilinearInterpolation(p->coord[0], p->coord[1], p->coord[2], grid, d->Vc[VX3]);
+
       #if EOS != ISOTHERMAL
       prs_host = d->Vc[PRS][kp][jp][ip];
       #endif
@@ -122,6 +129,8 @@ void BondiAccretion(Data *d, Grid *grid)
       #else
         #error Sink particle module is not compartible with the selected EOS.
       #endif
+
+      printf("%d %.3e %.3e %.3e %.3e\n",prank,dens_host,v1_host,v2_host,v3_host);
     }
 
     #ifdef PARALLEL
@@ -179,12 +188,15 @@ void BondiAccretion(Data *d, Grid *grid)
     
     rho_mean = numerator/denominator;
     mass_tot = mass_in + p->mass;
+
     r_BH = CalculateBondiHoyleRadius(mass_tot, v_inf, c_inf);
     
     alpha = GetBondiAlpha(1.2*min_cell_length/r_BH, gamma);
     rho_inf = rho_mean/alpha;
     
     Mdot = CalculateBondiHoyleAccretionRate(mass_tot, rho_inf, v_inf, c_inf, gamma);
+
+    if (prank==0) printf("%.5e %.3e %.3e %.3e %.3e\n",Mdot*(UNIT_MASS/CONST_Msun)*year/UNIT_TIME, mass_tot, rho_inf, v_inf, c_inf);
 
     dM = Mdot*g_dt;
 
@@ -231,7 +243,7 @@ void BondiAccretion(Data *d, Grid *grid)
         dp2c = dmc*(d->Vc[VX2][k][j][i]-p->speed[JDIR]);
         dp3c = dmc*(d->Vc[VX3][k][j][i]-p->speed[KDIR]);
         
-        dec = (POW2(dp1c) + POW2(dp2c) + POW2(dp3c))/(2.*dmc) + d->Gpot[k][j][i]*dmc;
+        dec = ((POW2(dp1c) + POW2(dp2c) + POW2(dp3c))/(2.*dmc)) + (d->Gpot[k][j][i]*dmc);
 
         dmi  = dmc/POW3(8.0);
         dp1i = dp1c/POW3(8.0);
@@ -329,9 +341,9 @@ void BondiAccretion(Data *d, Grid *grid)
         
         // update primitive variables
         d->Vc[RHO][k][j][i] = dens_new;
-        d->Vc[VX1][k][j][i] = v1_new;
-        d->Vc[VX2][k][j][i] = v2_new;
-        d->Vc[VX3][k][j][i] = v3_new;
+        //d->Vc[VX1][k][j][i] = v1_new;
+        //d->Vc[VX2][k][j][i] = v2_new;
+        //d->Vc[VX3][k][j][i] = v3_new;
         
         #if EOS != ISOTHERMAL
           prs_old = d->Vc[PRS][k][j][i];
@@ -403,7 +415,7 @@ void BondiAccretion(Data *d, Grid *grid)
         
         //DIM_LOOP(dir){
         //  p_loc->speed[dir] = 0.;
-        //  p_loc->coord[dir] = 0.;
+          //p_loc->coord[dir] = 1e-15;
         //}
         
         // update velocity of the particle
@@ -436,10 +448,83 @@ void BondiAccretion(Data *d, Grid *grid)
 
   /* fix the conservative varibale array from the primitive values
      that have been modified inside the accretion loop */
-  PrimToCons3D(d->Vc, d->Uc, &box, grid);
   Boundary(d, 0, grid);
+  PrimToCons3D(d->Vc, d->Uc, &box, grid);
+  
 
   FreeArray1D((void *) allP);
 }
 
 
+static double TrilinearInterpolation(double xp1, double xp2, double xp3, Grid *grid, double ***u)
+{
+  int i, j, k;
+  int ic, jc, kc;
+
+  double *x1 = grid->x[IDIR];
+  double *x2 = grid->x[JDIR];
+  double *x3 = grid->x[KDIR];
+
+  ic = find_nearest_index(x1, NX1_TOT, xp1);
+  jc = find_nearest_index(x2, NX2_TOT, xp2);
+  kc = find_nearest_index(x3, NX3_TOT, xp3);
+
+
+  if (x1[ic]>xp1) ic = ic-1;
+  if (x2[jc]>xp2) jc = jc-1;
+  if (x3[kc]>xp3) kc = kc-1;
+
+  double x1d, x2d, x3d;
+
+  x1d = (xp1-x1[ic])/(x1[ic+1]-x1[ic]);
+  x2d = (xp2-x2[jc])/(x2[jc+1]-x2[jc]);
+  x3d = (xp3-x3[kc])/(x3[kc+1]-x3[kc]);
+
+  double u000, u100, u110, u010, u001, u101, u111, u011;
+
+  u000 = u[kc][jc][ic];
+  u100 = u[kc][jc][ic+1];
+  u010 = u[kc][jc+1][ic];
+  u110 = u[kc][jc+1][ic+1];
+  u001 = u[kc+1][jc][ic];
+  u101 = u[kc+1][jc][ic+1];
+  u011 = u[kc+1][jc+1][ic];
+  u111 = u[kc+1][jc+1][ic+1];
+
+  double u00 = u000*(1.-x1d) + u100*x1d;
+  double u01 = u001*(1.-x1d) + u101*x1d;
+  double u10 = u010*(1.-x1d) + u110*x1d;
+  double u11 = u011*(1.-x1d) + u111*x1d;
+  
+  double u0 = u00*(1.-x2d) + u10*x2d;
+  double u1 = u01*(1.-x2d) + u11*x2d;
+
+  return u0*(1.-x3d) + u1*x3d;
+}
+
+static int find_nearest_index(double *arr, int size, double value) 
+{
+    if (size == 0) return -1;
+    if (size == 1) return 0;
+
+    int left = 0;
+    int right = size - 1;
+
+    while (right - left > 1) {
+        int mid = left + (right - left) / 2;
+        if (arr[mid] == value) {
+            return mid;
+        } else if (arr[mid] < value) {
+            left = mid;
+        } else {
+            right = mid;
+        }
+    }
+
+    // Now compare arr[left] and arr[right] to value
+    if (fabs(arr[left] - value) <= fabs(arr[right] - value)) {
+        return left;
+    } else {
+        return right;
+    }
+}

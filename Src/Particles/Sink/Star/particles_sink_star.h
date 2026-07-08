@@ -1,5 +1,5 @@
 #ifndef SINK_ACCRETION_RADIUS
-  #define SINK_ACCRETION_RADIUS   2.5
+  #define SINK_ACCRETION_RADIUS   4.5
 #endif
   
 #ifndef SINK_CREATE
@@ -7,7 +7,7 @@
 #endif
   
 #ifndef SINK_MERGE_RADIUS
-  #define SINK_MERGE_RADIUS       2.5
+  #define SINK_MERGE_RADIUS  SINK_ACCRETION_RADIUS
 #endif
   
 #ifndef SINK_DENSITY_THRESHOLD

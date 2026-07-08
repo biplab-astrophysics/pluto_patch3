@@ -1,8 +1,9 @@
-# Ignore Python bytecode
-*.pyc
-*.pyo
-__pycache__/
-**/__pycache__/
-Tools/pyPLUTO/build/
-Tools/pyPLUTO/pyPLUTO.egg*
-Tools/pyPLUTO/dist/
+.DS_Store
+*.o
+*.dbl
+*.vtk
+*.flt
+*.h5
+*.out
+pluto
+flux/

@@ -627,3 +627,12 @@ void WriteAsciiFile (char *fname, double *q, int nvar)
   fclose(fp);
 }
 
+/* *************************************************************** */
+void ResetArray(void* arr, int n, size_t dsize)
+/*!
+ ***************************************************************** */
+{
+  memset(arr, '\0', n*dsize);
+}
+
+

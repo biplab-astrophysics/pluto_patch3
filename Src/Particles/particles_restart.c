@@ -174,24 +174,27 @@ void Particles_Restart(Runtime *ini, Data *d, int nrestart, Grid *grid)
       #endif
 
       #if PARTICLES == PARTICLES_SINK
-      p.id           = buf[j][k++];
-      p.coord[IDIR]  = buf[j][k++];
-      p.coord[JDIR]  = buf[j][k++];
-      p.coord[KDIR]  = buf[j][k++];
-      p.speed[IDIR]  = buf[j][k++];
-      p.speed[JDIR]  = buf[j][k++];
-      p.speed[KDIR]  = buf[j][k++];
-      p.acc[IDIR]    = buf[j][k++];
-      p.acc[JDIR]    = buf[j][k++];
-      p.acc[KDIR]    = buf[j][k++];
-      p.angmom[IDIR] = buf[j][k++];
-      p.angmom[JDIR] = buf[j][k++];
-      p.angmom[KDIR] = buf[j][k++];
-      p.mass         = buf[j][k++];
-      p.mdot         = buf[j][k++];
-      p.tinj         = buf[j][k++];
-      p.tage         = buf[j][k++];
-      p.color        = buf[j][k++];
+      p.id               = buf[j][k++];
+      p.coord[IDIR]      = buf[j][k++];
+      p.coord[JDIR]      = buf[j][k++];
+      p.coord[KDIR]      = buf[j][k++];
+      p.speed[IDIR]      = buf[j][k++];
+      p.speed[JDIR]      = buf[j][k++];
+      p.speed[KDIR]      = buf[j][k++];
+      p.acc[IDIR]        = buf[j][k++];
+      p.acc[JDIR]        = buf[j][k++];
+      p.acc[KDIR]        = buf[j][k++];
+      p.acc_ind[IDIR]    = buf[j][k++];
+      p.acc_ind[JDIR]    = buf[j][k++];
+      p.acc_ind[KDIR]    = buf[j][k++];
+      p.angmom[IDIR]     = buf[j][k++];
+      p.angmom[JDIR]     = buf[j][k++];
+      p.angmom[KDIR]     = buf[j][k++];
+      p.mass             = buf[j][k++];
+      p.mdot             = buf[j][k++];
+      p.tinj             = buf[j][k++];
+      p.tage             = buf[j][k++];
+      p.color            = buf[j][k++];
       #endif
      
       #if PARTICLES == PARTICLES_LP
@@ -245,8 +248,18 @@ void Particles_Restart(Runtime *ini, Data *d, int nrestart, Grid *grid)
   }
   #endif
 
+  // Fix the cell id of the sink particles
+  #if PARTICLES == PARTICLES_SINK
+  particleNode *CurNode = d->PHead;
+  Particle *ps;
+  PARTICLES_LOOP(CurNode, d->PHead){
+    ps = &(CurNode->p);
+    Particles_LocateCell(ps->coord, ps->cell, grid);
+  }
+  #endif
+
   print ("  restart took: %f (s)\n",((double)(t_rend - t_rbeg)/CLOCKS_PER_SEC));
 
   FreeArray2D((void **) buf);
 }
-#endif /* (PARTICLES == PARTICLES_CR) || (PARTICLES == PARTICLES_DUST)|| (PARTICLES == PARTICLES_SINK) */
+#endif /* (PARTICLES == PARTICLES_CR) || (PARTICLES == PARTICLES_DUST) || (PARTICLES == PARTICLES_SINK) */

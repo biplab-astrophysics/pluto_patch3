@@ -1,6 +1,10 @@
 #include "pluto.h"
 
-void SingleGridSolver(double ***S, double ***pot, Grid *grd, MGGrid *grid, double tol)
+/* *************************************************************** */
+void SingleGridSolver(double ***S, double ***pot,
+                      Grid *grd, MGGrid *grid, double tol)
+/*!
+ ***************************************************************** */
 {
   int i, j, k, l;
   
@@ -25,7 +29,7 @@ void SingleGridSolver(double ***S, double ***pot, Grid *grd, MGGrid *grid, doubl
       for (i=IBEG; i<=IEND; i++){
         #if (SELF_GRAV || \
             ((PARTICLES == PARTICLES_SINK) && \
-            ((ACTIVE_SINK && GAS_TO_SINK_FORCE) || \
+            (GAS_TO_SINK_FORCE || \
             (SINK_TYPE == CLUSTER))))
           phi[k-KBEG+gp][j-JBEG+gp][i-IBEG+gp] = pot[k][j][i];
         #endif
@@ -161,7 +165,7 @@ void SingleGridSolver(double ***S, double ***pot, Grid *grd, MGGrid *grid, doubl
   #endif
   
   #ifdef PARALLEL
-    BoundaryExchange3D(grid, grid->l_nbr, grid->r_nbr , MPI_DOUBLE, (char *) phi[0][0], grid->comm);
+    BExchange3D((char *) phi[0][0], MPI_DOUBLE, grid);
   #endif
   
   #if GRAV_BOUNDARY == GRAV_ISOLATED

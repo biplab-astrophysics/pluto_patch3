@@ -322,6 +322,11 @@ typedef struct Sweep_{
   double g_corr[3];
   #endif
 
+  #if INDIRECT_TERMS
+  double Id_cart[3];   /**< Indirect terms due to gas */
+  double Ip_cart[3];   /**< Indirect terms due to particles */
+  #endif
+
   double **pnt_flux;
   double **dff_flux;
   double *SaL, *SaR, *Sc; /**< MHD alfven waves, contact wave */
@@ -607,6 +612,7 @@ typedef struct Data_{
   double ***Ax2;    /**< Vector potential comp. in the \f$x_2\f$ dir.*/
   double ***Ax3;    /**< Vector potential comp. in the \f$x_3\f$ dir.*/
   double ****J;     /**< Electric current defined as curl(B). */
+  double ****lapJ;  /**< Laplacian of current J (needed for HALL_HYP_RES). */
   double ***Tc;     /**< Dimensionless temperature array (used for TC) */
   double ***q;      /**< Electric charge density (only for ResRMHD)    */
   uint16_t ***flag; /**< Pointer to a 3D array setting useful integration
@@ -618,6 +624,17 @@ typedef struct Data_{
   double ****acc_g;     /** <Array storing the gravitational acceleration */
   double ****acc_p;     /** <Array storing the gravitational acceleration due to particles */
   double ***deltaM;
+
+  #if INDIRECT_TERMS
+  double Id_cart[3];   /**< Indirect terms due to gas */
+  double Ip_cart[3];   /**< Indirect terms due to particles */
+  #endif
+
+  #if (SELF_GRAV || SOLVE_POISSON || \
+       PARTICLES == PARTICLES_SINK)
+  struct MGData_ *mg;
+  struct GravBC_ *gbc;
+  #endif
 
   /* -- Particles-related quantities -- */
 

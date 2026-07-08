@@ -70,6 +70,7 @@ int GetNghost (void)
    #endif
   #endif
 
+
 /* --------------------------------------------------------
     FARGO PPM needs at least 3 ghost zones 
    -------------------------------------------------------- */
@@ -109,7 +110,7 @@ int GetNghost (void)
    -------------------------------------------------------- */
   
   #if (PARTICLES == PARTICLES_SINK)
-  #if (ACTIVE_SINK && GAS_TO_SINK_FORCE)
+  #if (GAS_TO_SINK_FORCE)
   nghost = MAX(3,nghost);
   #endif
   #endif

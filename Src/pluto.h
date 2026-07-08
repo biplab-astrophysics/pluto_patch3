@@ -122,6 +122,7 @@
 #define TABULATED    6
 #define H2_COOL      7
 #define KROME	       8
+#define BETA         9
 
 /*----- Particle Labels ----- */
 
@@ -138,6 +139,11 @@
 #define RMHD          5
 #define ResRMHD       6
 #define CR_TRANSPORT  7
+
+/* ---- Hall MHD methods ---- */
+#define HALL_HLL        1
+#define HALL_HYP_RES    2
+#define HALL_HLLMOD     3
 
 /*  ----  SET LABELS FOR DIV.B Control  ----
           If you move them to the MHD header,
@@ -312,7 +318,7 @@
 #define CONST_Mearth  5.9736e27          /**< Earth Mass.                */
 #define CONST_NA      6.0221367e23       /**< Avogadro Contant.          */
 #define CONST_pc      3.0856775807e18    /**< Parsec.                    */
-#define CONST_PI      3.14159265358979   /**< \f$ \pi \f$.               */
+#define CONST_PI      3.14159265358979323846   /**< \f$ \pi \f$.               */
 #define CONST_Rearth  6.378136e8         /**< Earth Radius.              */
 #define CONST_Rgas    8.3144598e7        /**< Perfect gas constant       */
 #define CONST_Rsun    6.96e10            /**< Solar Radius.              */
@@ -423,6 +429,11 @@
 
 #ifndef HALL_MHD
  #define HALL_MHD          NO
+#else
+  #if (HALL_MHD == HALL_HYP_RES &&\
+      !(defined HALL_C_HYP))
+    #define  HALL_C_HYP  0.05
+  #endif
 #endif
 
 #ifndef INCLUDE_LES
@@ -552,6 +563,69 @@
 #endif
 
 /* ********************************************************
+   Indirect terms flags
+   ******************************************************** */
+/* First define all the terms to no. Then, depending on conditions,
+   We turn them on */
+#ifndef OFF_INDIRECT_TERMS
+  #define OFF_INDIRECT_TERMS  NO
+#endif
+
+#if (!OFF_INDIRECT_TERMS)
+  #define INDIRECT_GAS_TO_GAS   NO
+  #define INDIRECT_GAS_TO_SINK  NO
+  #define INDIRECT_SINK_TO_GAS  NO
+  #define INDIRECT_SINK_TO_SINK NO
+  #define INDIRECT_SINK_SELF    NO
+  #define INDIRECT_GAS          NO
+  #define INDIRECT_SINK         NO
+  #define INDIRECT_TERMS        NO
+
+  #if ((GEOMETRY != CARTESIAN) && ((BODY_FORCE & VECTOR) || (BODY_FORCE & POTENTIAL)))
+    #if SELF_GRAV || (PARTICLES == PARTICLES_SINK)
+
+      #undef INDIRECT_TERMS
+
+      #if SELF_GRAV
+        #undef INDIRECT_GAS_TO_GAS
+        #define INDIRECT_GAS_TO_GAS YES
+      #endif
+
+      #if PARTICLES == PARTICLES_SINK
+
+        #undef INDIRECT_SINK_TO_SINK
+        #define INDIRECT_SINK_TO_SINK NBODY_FORCE
+
+        #undef INDIRECT_SINK_TO_GAS
+        #define INDIRECT_SINK_TO_GAS GAS_TO_SINK_FORCE
+
+        #undef INDIRECT_GAS_TO_SINK
+        #define INDIRECT_GAS_TO_SINK SINK_TO_GAS_FORCE
+
+        #undef INDIRECT_SINK_SELF
+        #define INDIRECT_SINK_SELF  (!INDIRECT_SINK_TO_SINK)
+      #endif
+
+      #undef INDIRECT_GAS
+      #define INDIRECT_GAS \
+        (INDIRECT_GAS_TO_GAS || INDIRECT_GAS_TO_SINK)
+
+      #undef INDIRECT_SINK
+      #define INDIRECT_SINK \
+        (INDIRECT_SINK_SELF || INDIRECT_SINK_TO_GAS || INDIRECT_SINK_TO_SINK)
+
+      #define INDIRECT_TERMS \
+        (INDIRECT_GAS || INDIRECT_SINK)
+
+    #endif
+  #endif
+#else
+  #define  INDIRECT_TERMS  NO
+#endif
+
+
+
+/* ********************************************************
     Set HAVE_ENERGY to YES if an energy equation exists
    ******************************************************** */
 
@@ -629,7 +703,7 @@
    ******************************************************** */
 
 #if PHYSICS == HD || PHYSICS == MHD
- #define PARABOLIC_FLUX (RESISTIVITY|THERMAL_CONDUCTION|VISCOSITY)
+ #define PARABOLIC_FLUX (RESISTIVITY|AMBIPOLAR_DIFFUSION|THERMAL_CONDUCTION|VISCOSITY)
 #else
  #define PARABOLIC_FLUX NO
 #endif
@@ -956,6 +1030,11 @@ extern double g_inputParam[32];
   extern double g_polytropeCoeff[MAX_POLYTROPE];
 #endif
 
+#if COOLING == BETA
+  extern double g_coolBeta;
+  extern double g_GM;
+#endif
+
 #if RADIATION
  extern double g_absorptionCoeff;
  extern double g_scatteringCoeff;
@@ -988,18 +1067,11 @@ extern double g_inputParam[32];
 
 #if (SELF_GRAV || SOLVE_POISSON || \
     ((PARTICLES == PARTICLES_SINK) && \
-    ((ACTIVE_SINK && GAS_TO_SINK_FORCE) || \
+    ((GAS_TO_SINK_FORCE) || \
     (SINK_TYPE == CLUSTER))))
 
   extern double g_poisson_tol;
   extern double g_GravityStartTime;
-  #if GRAV_SOLVER == MULTIGRID
-    extern int         g_mg_nlevel;
-    extern MGGrid     *g_mg_grids;
-    extern LEVEL_INFO *g_mg_levels;
-  #else
-    extern MGGrid     *g_sg_grid;
-  #endif
 #endif
 
 /* ---- Maximum grid size for allocating static arrays ---- */

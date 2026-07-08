@@ -1,12 +1,114 @@
+/* ///////////////////////////////////////////////////////////////////// */
+/*!
+ \ file                                                                    *
+ \brief Parallel clump identification using a FellWalker-based algorithm.
+
+ This file contains the implementation of the \c ClumpFind() routine used
+ to identify contiguous star-forming gas clouds (clumps) from a scalar
+ density field. The algorithm is based on the FellWalker method and is
+ designed for distributed-memory parallel simulations.
+
+ Cells with density above a prescribed threshold are grouped into clumps
+ by following local density gradients toward nearby maxima. Each walk
+ terminates either at a local maximum or by joining an already identified
+ structure. The routine also stores all local maxima associated with a
+ clump together with the position and value of the global maximum.
+
+ The identified clumps are later used for sink particle seeding and
+ sub-grid star formation calculations in cluster-scale sink particle
+ models.
+
+ The algorithm proceeds as follows:
+ - Cells below the density threshold are excluded.
+ - Starting from an unassigned cell, the local density gradient is
+ followed iteratively.
+ - If a positive gradient exists, the walk moves toward the steepest
+ ascent direction.
+ - If no local ascent exists, a larger-radius search is performed to
+ escape shallow plateaus or noise features.
+ - Walks terminating in previously unassigned regions define new clumps.
+ - Walks reaching already identified clumps are merged into the existing
+ structure.
+
+ To avoid overlap of clump identifiers across MPI ranks, each processor
+ applies a rank-dependent offset to its local clump IDs.
+
+ \author A. Mandal (amandal@aip.de)
+ \date   March 15, 2024
+ */
+/* ///////////////////////////////////////////////////////////////////// */
+
 #include "pluto.h"
 
+/* ********************************************************************* */
 ClumpFindOutput ClumpFind(double ***n, double n_th, int Jump, Grid *grid)
+/*!
+ * \brief Identify connected density clumps using a FellWalker-like algorithm.
+ *
+ * This routine detects contiguous overdense structures from a scalar field
+ * by performing gradient-ascent walks from all cells above a threshold
+ * density. The implementation follows the general philosophy of the
+ * FellWalker algorithm, where each valid cell iteratively climbs toward
+ * nearby density maxima.
+ *
+ * Cells with density below \p n_th are excluded from the analysis. For
+ * each remaining cell, the algorithm:
+ *   - follows the direction of steepest local density increase,
+ *   - identifies local density maxima,
+ *   - performs a larger-radius search if trapped in a plateau or shallow
+ *     extremum,
+ *   - and assigns all traversed cells to a clump.
+ *
+ * If a walk reaches a previously identified clump, the current walk is
+ * merged into that clump. Otherwise, a new clump is created.
+ *
+ * The routine stores:
+ *   - all member cells belonging to each clump,
+ *   - all detected local maxima,
+ *   - and the location/value of the global maximum within the clump.
+ *
+ * In parallel runs, each MPI rank applies a unique offset to its local
+ * clump IDs to avoid overlaps between processors.
+ *
+ * \param[in]  n       Three-dimensional scalar field used for clump
+ *                     identification (typically gas number density).
+ * \param[in]  n_th    Threshold density above which cells are considered
+ *                     part of a clump.
+ * \param[in]  Jump    Search radius used by the large-scale search routine
+ *                     when a walk encounters a local plateau or shallow
+ *                     maximum.
+ * \param[in]  grid    Pointer to the PLUTO grid structure.
+ *
+ * \return A \c ClumpFindOutput structure containing:
+ *         - the total number of identified clumps,
+ *         - the clump assignment array,
+ *         - and the list of clump structures.
+ *
+ * \note
+ *   The returned assignment array (\c acc) uses:
+ *     - \c -1 for cells below threshold or isolated cells,
+ *     - \c 0 for unvisited valid cells,
+ *     - positive integers for assigned clump IDs.
+ *
+ * \note
+ *   The maximum number of unique clump IDs per MPI rank is assumed to be
+ *   smaller than \c NX1*NX2*NX3. Extremely large global grids may require
+ *   a different offset strategy to avoid integer overflow.
+ *
+ * \note
+ *   Memory allocated for individual clumps and the returned assignment
+ *   array must be released by the caller after use.
+ *********************************************************************** */
 {
   int i, j, k, i1, j1, k1;
   int walk, offset;
+  static int ***added = NULL;
   
   int ***acc   = ARRAY_3D(NX3_TOT, NX2_TOT, NX1_TOT, int);
-  int ***added = ARRAY_3D(NX3_TOT, NX2_TOT, NX1_TOT, int);
+
+  if (added == NULL){
+    added = ARRAY_3D(NX3_TOT, NX2_TOT, NX1_TOT, int);
+  }
 
   // create an offset for each proc such that no acc values overlaps 
   // between procs. The maximum number of clumps can be at max the
@@ -200,8 +302,6 @@ ClumpFindOutput ClumpFind(double ***n, double n_th, int Jump, Grid *grid)
       }
     }/* end if acc[kc][jc][ic] != 0*/
   }/* end of DOM_LOOP */
-  
-  FreeArray3D((void ***) added);
   
   ClumpFindOutput info = {.nclump = nclump, .acc = acc, .clumps = clumps};
   return info;
